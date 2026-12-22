@@ -36,6 +36,7 @@ from match_history_utils import (
     extract_warfare_rules,
     is_match_within_days,
     make_draft_entry,
+    match_signature,
     merge_final_ban_targets,
     should_merge_final_ban_targets,
     validate_match_record,
@@ -99,24 +100,6 @@ CHROME_DRIVER_PATH: str | None = None
 _chrome_driver_lock = threading.Lock()
 
 
-def match_signature(match: dict) -> tuple:
-    """Stable identity for de-duping reruns; excludes local match_id."""
-    draft = tuple(
-        (entry["order"], entry["side"], entry["hero"])
-        for entry in sorted(match["draft"], key=lambda item: item["order"])
-    )
-    return (
-        match.get("first_pick_side"),
-        match.get("winner_side"),
-        tuple(match.get("ally_preban", [])),
-        tuple(match.get("enemy_preban", [])),
-        draft,
-        match.get("season"),
-        match.get("patch"),
-        match.get("warfare_rules"),
-    )
-
-
 def wlog(worker_id: int, message: str) -> None:
     print(f"[worker {worker_id}] {message}", flush=True)
 
@@ -169,11 +152,21 @@ class ScraperCoordinator:
                 except json.JSONDecodeError as exc:
                     print(f"Skipping malformed JSONL row while resuming: {exc}")
                     continue
-                loaded.append(match)
+                max_match_id = max(max_match_id, int(match.get("match_id", -1)))
+                if validate_match_record(match):
+                    continue
                 signature = match_signature(match)
+                existing_index = signature_to_index.get(signature)
+                if existing_index is not None:
+                    existing = loaded[existing_index]
+                    if should_merge_final_ban_targets(existing, match):
+                        merged = merge_final_ban_targets(existing, match)
+                        if not validate_match_record(merged):
+                            loaded[existing_index] = merged
+                    continue
+                loaded.append(match)
                 signatures.add(signature)
                 signature_to_index[signature] = len(loaded) - 1
-                max_match_id = max(max_match_id, int(match.get("match_id", -1)))
 
         with self.lock:
             self.matches = loaded

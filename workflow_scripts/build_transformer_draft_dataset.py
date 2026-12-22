@@ -67,6 +67,7 @@ def main() -> None:
         "val_ratio": args.val_ratio,
         "raw_match_count": match_stats["raw_match_count"],
         "valid_rule_match_count": match_stats["valid_rule_match_count"],
+        "skipped_duplicate_match_count": match_stats["skipped_duplicate_match_count"],
         "skipped_missing_or_empty_warfare_rules_count": match_stats[
             "skipped_missing_or_empty_warfare_rules_count"
         ],
@@ -92,6 +93,7 @@ def main() -> None:
         json.dump(split_meta, f, indent=2)
 
     print(f"Raw matches: {match_stats['raw_match_count']}")
+    print(f"Skipped duplicate matches: {match_stats['skipped_duplicate_match_count']}")
     print(
         "Skipped missing/empty warfare_rules: "
         f"{match_stats['skipped_missing_or_empty_warfare_rules_count']}"

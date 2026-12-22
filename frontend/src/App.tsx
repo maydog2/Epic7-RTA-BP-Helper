@@ -39,7 +39,6 @@ import {
   storeLanguage,
   t,
   type AppLanguage,
-  type MessageKey,
 } from "./i18n";
 import type { FirstPickTeam, Hero, RecommendationResponse, WarfareRule } from "./types";
 
@@ -417,7 +416,7 @@ export default function App() {
       const allyPrebans = picksByTeam(prebanPicks, "user");
       setPrebanPicks(mergePrebanPicks(allyPrebans, enemyPrebans));
     } else {
-      setPrebanPicks(enemyPrebans);
+      setPrebanPicks([]);
     }
 
     setFirstPickTeam(nextFirstPickTeam);
@@ -656,7 +655,7 @@ export default function App() {
                   className={warfareRule === option ? "active" : ""}
                   onClick={() => setWarfareRule(option)}
                 >
-                  {t(language, `warfareRule${option}` as MessageKey)}
+                  {t(language, `warfareRule${option}`)}
                 </button>
               ))}
             </div>
@@ -666,7 +665,7 @@ export default function App() {
                 value={warfareRule}
                 options={WARFARE_RULE_OPTIONS.map((option) => ({
                   value: option,
-                  label: t(language, `warfareRule${option}` as MessageKey),
+                  label: t(language, `warfareRule${option}`),
                 }))}
                 open={warfareMenuOpen}
                 onToggle={() => toggleMobileMenu("warfare")}

@@ -1,6 +1,7 @@
 export type FirstPickTeam = "My Team" | "Enemy Team";
 
-export type WarfareRule = "ANY" | "Special" | "Offense" | "Defense" | "Resistance";
+export const WARFARE_RULE_OPTIONS = ["ANY", "Special", "Support", "Defense", "Resistance"] as const;
+export type WarfareRule = (typeof WARFARE_RULE_OPTIONS)[number];
 
 export type Hero = {
   code: string;

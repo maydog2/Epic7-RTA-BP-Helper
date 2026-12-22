@@ -43,14 +43,14 @@
       "warfare_rules": "Defense"
     },
     {
-      "id": "concrete_offense_rule",
-      "description": "Concrete Offense warfare rule at order 5.",
+      "id": "concrete_support_rule",
+      "description": "Concrete Support warfare rule at order 5.",
       "user_picks": ["c1168", "c1022"],
       "enemy_picks": ["c2124", "c2050"],
       "ally_preban": [],
       "enemy_preban": [],
       "first_pick_team": "My Team",
-      "warfare_rules": "Offense"
+      "warfare_rules": "Support"
     },
     {
       "id": "concrete_defense_rule",

@@ -17,7 +17,7 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 from .first_pick_recommender import is_first_pick_recommendation_turn, recommend_first_pick
 from .final_ban_recommender import recommend_final_bans_from_lists
 from .preban_recommender import parse_first_pick_side, parse_top_k, recommend_prebans, resolve_preban_first_pick_side
-from .recommendation_reranker import rerank_candidates
+from .recommendation_reranker import rerank_candidates, reset_cached_stats as reset_reranker_stats
 from .runtime_diagnostics import (
     build_hero_debug_payload,
     build_runtime_debug_payload,
@@ -324,6 +324,8 @@ def build_transformer_model_kwargs(encoders: DraftEncoders) -> dict[str, int]:
     if TRANSFORMER_TRAINING_REPORT_PATH_WARFARE.exists():
         with TRANSFORMER_TRAINING_REPORT_PATH_WARFARE.open(encoding="utf-8") as f:
             config = json.load(f).get("config", {})
+        if "warfare_rules" in config and config["warfare_rules"] != list(WARFARE_RULE_ORDER):
+            raise RuntimeError("Load the training report, weights and encoders from the same season.")
         for key in (
             "d_model",
             "num_heads",
@@ -431,6 +433,7 @@ def load_recommender() -> None:
     global transformer_model, transformer_encoders
 
     clear_recommendation_cache()
+    reset_reranker_stats()
     transformer_model = None
     transformer_encoders = None
     available_heroes = {}

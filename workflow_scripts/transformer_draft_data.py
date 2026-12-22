@@ -17,7 +17,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from backend.runtime_paths import DATA_DIR, HERO_DETAILS_PATH, TRANSFORMER_DATA_DIR
-from match_history_utils import RAW_JSONL_PATH, get_position_bucket, validate_match_record
+from match_history_utils import RAW_JSONL_PATH, get_position_bucket, match_signature, validate_match_record
 
 PROJECT_ROOT = _PROJECT_ROOT
 TRANSFORMER_TRAIN_NPZ = TRANSFORMER_DATA_DIR / "draft_train.npz"
@@ -69,7 +69,7 @@ POSITION_BUCKET_ORDER = (
     "10",
 )
 
-WARFARE_RULE_ORDER = ("Special", "Offense", "Defense", "Resistance")
+WARFARE_RULE_ORDER = ("Special", "Support", "Defense", "Resistance")
 CONCRETE_WARFARE_RULES = WARFARE_RULE_ORDER
 WARFARE_RULE_ANY = "ANY"
 PAD_WARFARE_RULE_ID = 0
@@ -141,10 +141,11 @@ class DraftEncoders:
             )
 
     def _require_warfare_rule_encoders(self) -> None:
-        if not self.warfare_rule_to_id or not self.id_to_warfare_rule:
+        # A season can replace a rule without changing the embedding dimensions.
+        if (self.warfare_rule_to_id, self.id_to_warfare_rule) != build_warfare_rule_vocab():
             raise ValueError(
-                "DraftEncoders is missing warfare_rule mappings. "
-                "Rebuild with: python workflow_scripts/build_transformer_draft_dataset.py"
+                f"Expected warfare rule mappings for {WARFARE_RULE_ORDER}. "
+                "Rebuild the draft dataset and retrain the model for the current season."
             )
 
     @property
@@ -352,6 +353,8 @@ def load_transformer_training_matches(
     kept: list[dict[str, Any]] = []
     skipped_missing_or_empty = 0
     skipped_invalid = 0
+    skipped_duplicates = 0
+    seen_signatures: set[tuple] = set()
     per_rule_match_count = {rule: 0 for rule in WARFARE_RULE_ORDER}
 
     for match in raw_matches:
@@ -365,12 +368,18 @@ def load_transformer_training_matches(
             else:
                 skipped_invalid += 1
             continue
+        signature = match_signature(match)
+        if signature in seen_signatures:
+            skipped_duplicates += 1
+            continue
+        seen_signatures.add(signature)
         kept.append(match)
         per_rule_match_count[rule] += 1
 
     stats = {
         "raw_match_count": len(raw_matches),
         "valid_rule_match_count": len(kept),
+        "skipped_duplicate_match_count": skipped_duplicates,
         "skipped_missing_or_empty_warfare_rules_count": skipped_missing_or_empty,
         "skipped_invalid_warfare_rules_count": skipped_invalid,
         "per_rule_match_count": per_rule_match_count,

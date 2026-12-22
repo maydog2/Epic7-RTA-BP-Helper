@@ -32,8 +32,6 @@ RERANKER_CSV_NAMES = (
     "enemy_opening_response_stats.csv",
 )
 
-OBSOLETE_WARFARE_RULES = {"ANY", "NONE"}
-
 
 def env_flag(name: str, default: str = "false") -> bool:
     return os.environ.get(name, default).strip().lower() in {"1", "true", "yes"}
@@ -102,13 +100,6 @@ def validate_transformer_artifact_paths(
 def validate_loaded_encoders(encoders: Any) -> None:
     encoders._require_position_bucket_encoders()
     encoders._require_warfare_rule_encoders()
-
-    obsolete = sorted(OBSOLETE_WARFARE_RULES.intersection(encoders.warfare_rule_to_id.keys()))
-    if obsolete:
-        raise RuntimeError(
-            "Loaded encoder contains obsolete warfare categories: "
-            f"{obsolete}. Expected concrete rules only: Special, Offense, Defense, Resistance."
-        )
 
 
 def reranker_file_infos() -> dict[str, dict[str, Any]]:

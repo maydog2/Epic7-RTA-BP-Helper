@@ -24,7 +24,7 @@ const messages = {
     warfareRulesHelp: "Warfare rules are Champion+ only. Select None for lower-rank matches.",
     warfareRuleANY: "None",
     warfareRuleSpecial: "Special",
-    warfareRuleOffense: "Offense",
+    warfareRuleSupport: "Support",
     warfareRuleDefense: "Defense",
     warfareRuleResistance: "Resistance",
     draft: "Draft",
@@ -65,6 +65,7 @@ const messages = {
     elementEarth: "Earth",
     elementLight: "Light",
     elementDark: "Dark",
+    elementAether: "Aether",
     roleWarrior: "Warrior",
     roleKnight: "Knight",
     roleMage: "Mage",
@@ -91,7 +92,7 @@ const messages = {
     warfareRulesHelp: "开战规则仅适用于优胜者及以上段位",
     warfareRuleANY: "无",
     warfareRuleSpecial: "特殊",
-    warfareRuleOffense: "攻击",
+    warfareRuleSupport: "支援",
     warfareRuleDefense: "防御",
     warfareRuleResistance: "抵抗",
     draft: "选人",
@@ -132,6 +133,7 @@ const messages = {
     elementEarth: "木",
     elementLight: "光",
     elementDark: "暗",
+    elementAether: "以太",
     roleWarrior: "战士",
     roleKnight: "骑士",
     roleMage: "法师",
@@ -179,6 +181,7 @@ export function localizeElement(element: string, language: AppLanguage): string 
     earth: "elementEarth",
     light: "elementLight",
     dark: "elementDark",
+    aether: "elementAether",
   };
   const key = keyMap[element];
   return key ? t(language, key) : element;

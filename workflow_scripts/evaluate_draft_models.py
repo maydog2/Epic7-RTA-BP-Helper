@@ -32,7 +32,14 @@ from transformer_draft_data import (
     mask_and_normalize_probs,
     validate_npz_arrays,
 )
-from transformer_draft_model import arrays_to_model_inputs, build_transformer_draft_model
+from transformer_draft_model import (
+    DEFAULT_D_MODEL,
+    DEFAULT_FF_DIM,
+    DEFAULT_NUM_HEADS,
+    DEFAULT_NUM_LAYERS,
+    arrays_to_model_inputs,
+    build_transformer_draft_model,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,10 +49,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--transformer-encoders", type=Path, default=TRANSFORMER_ENCODERS_PATH)
     parser.add_argument("--transformer-model", type=Path, default=TRANSFORMER_WEIGHTS_PATH_WARFARE)
     parser.add_argument("--report-out", type=Path, default=TRANSFORMER_EVAL_REPORT_PATH_WARFARE)
-    parser.add_argument("--d-model", type=int, default=256)
-    parser.add_argument("--num-heads", type=int, default=8)
-    parser.add_argument("--ff-dim", type=int, default=512)
-    parser.add_argument("--num-layers", type=int, default=3)
+    parser.add_argument("--d-model", type=int, default=DEFAULT_D_MODEL)
+    parser.add_argument("--num-heads", type=int, default=DEFAULT_NUM_HEADS)
+    parser.add_argument("--ff-dim", type=int, default=DEFAULT_FF_DIM)
+    parser.add_argument("--num-layers", type=int, default=DEFAULT_NUM_LAYERS)
     return parser.parse_args()
 
 

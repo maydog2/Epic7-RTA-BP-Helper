@@ -7,6 +7,12 @@ import tensorflow as tf
 
 from transformer_draft_data import validate_model_input_arrays
 
+DEFAULT_D_MODEL = 128
+DEFAULT_NUM_HEADS = 4
+DEFAULT_FF_DIM = 256
+DEFAULT_NUM_LAYERS = 2
+DEFAULT_DROPOUT = 0.3
+
 
 def build_transformer_draft_model(
     *,
@@ -15,11 +21,11 @@ def build_transformer_draft_model(
     num_elements: int = 2,
     num_position_buckets: int = 9,
     num_warfare_rules: int = 5,
-    d_model: int = 128,
-    num_heads: int = 4,
-    ff_dim: int = 256,
-    num_layers: int = 2,
-    dropout: float = 0.1,
+    d_model: int = DEFAULT_D_MODEL,
+    num_heads: int = DEFAULT_NUM_HEADS,
+    ff_dim: int = DEFAULT_FF_DIM,
+    num_layers: int = DEFAULT_NUM_LAYERS,
+    dropout: float = DEFAULT_DROPOUT,
 ) -> tf.keras.Model:
     draft_hero_ids = tf.keras.layers.Input(shape=(10,), name="draft_hero_ids", dtype="int32")
     draft_role_ids = tf.keras.layers.Input(shape=(10,), name="draft_role_ids", dtype="int32")

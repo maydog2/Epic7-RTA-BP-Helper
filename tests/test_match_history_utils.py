@@ -20,8 +20,15 @@ from match_history_utils import (  # noqa: E402
     extract_warfare_rules,
     is_match_within_days,
     make_draft_entry,
+    match_signature,
+    merge_final_ban_targets,
     parse_relative_time_text,
     validate_match_record,
+)
+from transformer_draft_data import (  # noqa: E402
+    build_hero_vocab,
+    build_inference_arrays,
+    samples_from_match,
 )
 
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "battle_snippet.html"
@@ -53,6 +60,54 @@ def _baseline_match(**overrides) -> dict:
 
 
 class MatchHistoryUtilsTests(unittest.TestCase):
+    def test_match_signature_matches_both_player_views(self) -> None:
+        match = _baseline_match(warfare_rules="Support")
+        mirror = _baseline_match(
+            match_id=2,
+            first_pick_side="enemy",
+            winner_side="enemy",
+            ally_preban=list(reversed(match["enemy_preban"])),
+            enemy_preban=list(reversed(match["ally_preban"])),
+            draft=[
+                {**entry, "side": "enemy" if entry["side"] == "ally" else "ally"}
+                for entry in match["draft"]
+            ],
+            warfare_rules="Support",
+            ally_final_ban_target="c1007",
+            enemy_final_ban_target="c2007",
+        )
+        self.assertEqual(match_signature(match), match_signature(mirror))
+        self.assertNotEqual(match_signature(match), match_signature({**mirror, "warfare_rules": "Defense"}))
+        self.assertNotEqual(match_signature(match), match_signature({**mirror, "winner_side": "ally"}))
+        merged = merge_final_ban_targets(match, mirror)
+        self.assertEqual(merged[ALLY_FINAL_BAN_TARGET], "c2007")
+        self.assertEqual(merged[ENEMY_FINAL_BAN_TARGET], "c1007")
+        self.assertEqual(validate_match_record(merged), [])
+
+    def test_support_rule_matches_training_and_inference(self) -> None:
+        match = _baseline_match(warfare_rules="Support")
+        encoders = build_hero_vocab([match])
+        samples = samples_from_match(match, encoders)
+        self.assertEqual(len(samples), 9)
+        inputs = build_inference_arrays(
+            encoders,
+            user_picks=["c1003"],
+            enemy_picks=[],
+            first_pick_team="My Team",
+            warfare_rules="Support",
+        )
+        rule_id = inputs["warfare_rule_id"].item()
+        self.assertEqual(encoders.id_to_warfare_rule[rule_id], "Support")
+        self.assertEqual({sample.warfare_rule_id for sample in samples}, {rule_id})
+
+    def test_rejects_previous_season_encoder_with_same_rule_count(self) -> None:
+        encoders = build_hero_vocab([])
+        rule_id = encoders.warfare_rule_to_id.pop("Support")
+        encoders.warfare_rule_to_id["Offense"] = rule_id
+        encoders.id_to_warfare_rule[rule_id] = "Offense"
+        with self.assertRaisesRegex(ValueError, "warfare rule mappings"):
+            encoders._require_warfare_rule_encoders()
+
     def test_parse_relative_time_text(self) -> None:
         now = datetime(2026, 5, 20, 12, 0, 0)
 

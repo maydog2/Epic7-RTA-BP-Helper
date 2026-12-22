@@ -1,5 +1,5 @@
 import { getHeroDisplayName, type AppLanguage, type MessageKey } from "./i18n";
-import type { FirstPickTeam, Hero, WarfareRule } from "./types";
+import type { FirstPickTeam, Hero } from "./types";
 
 export type Team = "user" | "enemy";
 
@@ -23,7 +23,7 @@ export const MAX_PREBAN_SIZE = 4;
 export const PREBAN_SUGGESTION_DISPLAY_SIZE = 10;
 /** Fetch one extra so a picked suggestion can be replaced without refetching. */
 export const PREBAN_SUGGESTION_POOL_SIZE = PREBAN_SUGGESTION_DISPLAY_SIZE + 1;
-export const WARFARE_RULE_OPTIONS: WarfareRule[] = ["ANY", "Special", "Offense", "Defense", "Resistance"];
+export { WARFARE_RULE_OPTIONS } from "./types";
 /** Pick slot index 2 = third lock; cannot be chosen as ban target */
 export const BAN_PROTECTED_SLOT_INDEX = 2;
 export const PICK_ORDER_PATTERN = [
@@ -47,7 +47,7 @@ export const EMPTY_ALLY_PREBAN_PRESETS: AllyPrebanPresets = {
 /** RTA: ally always prebans first (2 slots), then enemy (2 slots), regardless of first pick. */
 export const PREBAN_ORDER: Team[] = ["user", "user", "enemy", "enemy"];
 
-export const ELEMENT_FILTER_ORDER = ["fire", "ice", "earth", "light", "dark"] as const;
+export const ELEMENT_FILTER_ORDER = ["fire", "ice", "earth", "light", "dark", "aether"] as const;
 export const ROLE_FILTER_ORDER = ["warrior", "knight", "mage", "ranger", "assassin", "manauser"] as const;
 
 const BAN_PRIORITY_LABEL_KEYS: MessageKey[] = [

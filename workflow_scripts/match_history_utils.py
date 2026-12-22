@@ -22,6 +22,26 @@ POSITION_BUCKETS = frozenset(
 )
 
 
+def match_signature(match: dict[str, Any]) -> tuple:
+    """Identify a match by first/second pick, independent of whose page listed it."""
+    first = match["first_pick_side"]
+    second = "enemy" if first == "ally" else "ally"
+    draft = tuple(
+        (entry["order"], entry["side"] == first, entry["hero"])
+        for entry in sorted(match["draft"], key=lambda entry: entry["order"])
+    )
+    # Final bans can be filled in by a later scrape. Preban order is immaterial.
+    return (
+        match["winner_side"] == first,
+        tuple(sorted(match.get(f"{first}_preban", []))),
+        tuple(sorted(match.get(f"{second}_preban", []))),
+        draft,
+        match.get("season"),
+        match.get("patch"),
+        match.get("warfare_rules"),
+    )
+
+
 def get_position_bucket(order: int) -> str:
     if order == 1:
         return "1"
@@ -165,9 +185,12 @@ def has_complete_final_ban_targets(match: dict[str, Any]) -> bool:
 
 def merge_final_ban_targets(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
     merged = dict(existing)
-    for field in FINAL_BAN_TARGET_FIELDS:
-        if not merged.get(field) and incoming.get(field):
-            merged[field] = incoming[field]
+    incoming_fields = FINAL_BAN_TARGET_FIELDS
+    if existing["first_pick_side"] != incoming["first_pick_side"]:
+        incoming_fields = incoming_fields[::-1]
+    for field, incoming_field in zip(FINAL_BAN_TARGET_FIELDS, incoming_fields):
+        if not merged.get(field) and incoming.get(incoming_field):
+            merged[field] = incoming[incoming_field]
     return merged
 
 

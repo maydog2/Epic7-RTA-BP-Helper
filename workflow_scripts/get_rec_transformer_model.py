@@ -32,7 +32,15 @@ from transformer_draft_data import (
     load_npz,
     validate_npz_arrays,
 )
-from transformer_draft_model import arrays_to_model_inputs, build_transformer_draft_model
+from transformer_draft_model import (
+    DEFAULT_D_MODEL,
+    DEFAULT_DROPOUT,
+    DEFAULT_FF_DIM,
+    DEFAULT_NUM_HEADS,
+    DEFAULT_NUM_LAYERS,
+    arrays_to_model_inputs,
+    build_transformer_draft_model,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -49,10 +57,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--learning-rate", type=float, default=5e-4)
-    parser.add_argument("--d-model", type=int, default=256)
-    parser.add_argument("--num-heads", type=int, default=8)
-    parser.add_argument("--ff-dim", type=int, default=512)
-    parser.add_argument("--num-layers", type=int, default=3)
+    parser.add_argument("--d-model", type=int, default=DEFAULT_D_MODEL)
+    parser.add_argument("--num-heads", type=int, default=DEFAULT_NUM_HEADS)
+    parser.add_argument("--ff-dim", type=int, default=DEFAULT_FF_DIM)
+    parser.add_argument("--num-layers", type=int, default=DEFAULT_NUM_LAYERS)
+    parser.add_argument("--dropout", type=float, default=DEFAULT_DROPOUT)
     parser.add_argument(
         "--checkpoint-monitor",
         type=str,
@@ -68,6 +77,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--force-cpu", action="store_true")
     args = parser.parse_args()
+    if not 0.0 <= args.dropout < 1.0:
+        parser.error("--dropout must be at least 0 and less than 1")
     if args.model_out is not None:
         args.weights_out = args.model_out.with_suffix(".weights.h5")
     return args
@@ -173,6 +184,7 @@ def write_training_summary(
             "num_heads": args.num_heads,
             "ff_dim": args.ff_dim,
             "num_layers": args.num_layers,
+            "dropout": args.dropout,
             "num_roles": num_roles,
             "num_elements": num_elements,
             "num_position_buckets": num_position_buckets,
@@ -228,6 +240,7 @@ def main() -> None:
         num_heads=args.num_heads,
         ff_dim=args.ff_dim,
         num_layers=args.num_layers,
+        dropout=args.dropout,
     )
     print(f"Model parameters: {model.count_params():,}")
     tf.keras.utils.set_random_seed(args.seed)
