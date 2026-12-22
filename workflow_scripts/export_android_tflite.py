@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import h5py
 import numpy as np
 
 os.environ.setdefault("TF_USE_LEGACY_KERAS", "True")
@@ -29,39 +28,14 @@ from transformer_draft_data import (  # noqa: E402
     build_inference_arrays,
     clone_inference_arrays_with_rule,
 )
-from transformer_draft_model import arrays_to_model_inputs, build_transformer_draft_model  # noqa: E402
+from transformer_draft_model import (
+    arrays_to_model_inputs,
+    assign_keras3_layer_weights,
+    build_transformer_draft_model,
+)  # noqa: E402
 
 DEFAULT_TFLITE_PATH = PROJECT_ROOT / "data" / "transformer" / "rec_model_position_warfare.tflite"
 DEFAULT_REPORT_PATH = PROJECT_ROOT / "data" / "transformer" / "android_tflite_export_report.json"
-
-KERAS3_LAYER_WEIGHT_PERMUTATION = (
-    16, 17, 18, 19, 20, 21, 22, 24, 25, 42, 43, 38, 39, 44, 45, 40, 41, 26, 27, 0, 1, 2, 3, 28,
-    29, 50, 51, 46, 47, 52, 53, 48, 49, 30, 31, 4, 5, 6, 7, 32, 33, 58, 59, 54, 55, 60, 61, 56, 57,
-    34, 35, 8, 9, 10, 11, 36, 37, 23, 12, 13, 14, 15,
-)
-
-MODEL_INPUT_SPECS = (
-    {"name": "draft_hero_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "draft_role_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "draft_element_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "draft_side_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "draft_order_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "draft_position_bucket_ids", "dtype": "int32", "shape": [1, 10]},
-    {"name": "is_first_pick_slot", "dtype": "int32", "shape": [1, 10]},
-    {"name": "ally_preban_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "ally_preban_role_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "ally_preban_element_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "enemy_preban_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "enemy_preban_role_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "enemy_preban_element_ids", "dtype": "int32", "shape": [1, 2]},
-    {"name": "draft_filled_mask", "dtype": "float32", "shape": [1, 10]},
-    {"name": "candidate_mask", "dtype": "float32", "shape": [1, None]},
-    {"name": "current_position_bucket_id", "dtype": "int32", "shape": [1, 1]},
-    {"name": "current_order", "dtype": "int32", "shape": [1, 1]},
-    {"name": "current_side_id", "dtype": "int32", "shape": [1, 1]},
-    {"name": "warfare_rule_id", "dtype": "int32", "shape": [1, 1]},
-)
-
 
 def build_transformer_model_kwargs(encoders: DraftEncoders) -> dict[str, int]:
     kwargs = {
@@ -87,48 +61,6 @@ def build_transformer_model_kwargs(encoders: DraftEncoders) -> dict[str, int]:
             if key in config:
                 kwargs[key] = int(config[key])
     return kwargs
-
-
-def _read_keras3_layer_weight_arrays(weights_path: Path) -> list[np.ndarray]:
-    arrays: list[np.ndarray] = []
-    with h5py.File(weights_path, "r") as weights_file:
-
-        def collect(name: str, obj: object) -> None:
-            if not isinstance(obj, h5py.Dataset):
-                return
-            if not name.startswith("layers"):
-                return
-            if "/vars/" not in name.replace("\\", "/"):
-                return
-            arrays.append(np.asarray(obj))
-
-        weights_file.visititems(collect)
-    return arrays
-
-
-def assign_keras3_layer_weights(model: tf.keras.Model, weights_path: Path) -> None:
-    arrays = _read_keras3_layer_weight_arrays(weights_path)
-    expected = len(KERAS3_LAYER_WEIGHT_PERMUTATION)
-    if len(arrays) != expected:
-        raise RuntimeError(
-            f"Expected {expected} Keras 3 layer weight arrays in {weights_path}, found {len(arrays)}"
-        )
-
-    trainable_weights = model.trainable_weights
-    if len(trainable_weights) != expected:
-        raise RuntimeError(
-            f"Expected {expected} trainable transformer weights, found {len(trainable_weights)}"
-        )
-
-    for model_idx, h5_idx in enumerate(KERAS3_LAYER_WEIGHT_PERMUTATION):
-        variable = trainable_weights[model_idx]
-        value = arrays[h5_idx]
-        if tuple(variable.shape.as_list()) != value.shape:
-            raise RuntimeError(
-                f"Weight shape mismatch for {variable.name}: model={tuple(variable.shape.as_list())}, "
-                f"h5={value.shape}"
-            )
-        variable.assign(value)
 
 
 def load_transformer_weights(model: tf.keras.Model, weights_path: Path) -> str:

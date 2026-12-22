@@ -6,7 +6,6 @@ import sys
 from collections import OrderedDict
 from pathlib import Path
 
-import h5py
 
 os.environ.setdefault("TF_USE_LEGACY_KERAS", "True")
 
@@ -52,7 +51,11 @@ from transformer_draft_data import (  # noqa: E402
     mask_and_normalize_probs,
     normalize_warfare_rules_param,
 )
-from transformer_draft_model import arrays_to_model_inputs, build_transformer_draft_model  # noqa: E402
+from transformer_draft_model import (
+    arrays_to_model_inputs,
+    assign_keras3_layer_weights,
+    build_transformer_draft_model,
+)  # noqa: E402
 
 
 TRANSFORMER_MODEL_PATH = TRANSFORMER_WEIGHTS_PATH_WARFARE
@@ -339,55 +342,6 @@ def build_transformer_model_kwargs(encoders: DraftEncoders) -> dict[str, int]:
             if key in config:
                 kwargs[key] = int(config[key])
     return kwargs
-
-
-KERAS3_LAYER_WEIGHT_PERMUTATION = (
-    16, 17, 18, 19, 20, 21, 22, 24, 25, 42, 43, 38, 39, 44, 45, 40, 41, 26, 27, 0, 1, 2, 3, 28,
-    29, 50, 51, 46, 47, 52, 53, 48, 49, 30, 31, 4, 5, 6, 7, 32, 33, 58, 59, 54, 55, 60, 61, 56, 57,
-    34, 35, 8, 9, 10, 11, 36, 37, 23, 12, 13, 14, 15,
-)
-
-
-def _read_keras3_layer_weight_arrays(weights_path: Path) -> list[np.ndarray]:
-    arrays: list[np.ndarray] = []
-    with h5py.File(weights_path, "r") as weights_file:
-
-        def collect(name: str, obj: object) -> None:
-            if not isinstance(obj, h5py.Dataset):
-                return
-            if not name.startswith("layers"):
-                return
-            if "/vars/" not in name.replace("\\", "/"):
-                return
-            arrays.append(np.asarray(obj))
-
-        weights_file.visititems(collect)
-    return arrays
-
-
-def assign_keras3_layer_weights(model: tf.keras.Model, weights_path: Path) -> None:
-    arrays = _read_keras3_layer_weight_arrays(weights_path)
-    expected = len(KERAS3_LAYER_WEIGHT_PERMUTATION)
-    if len(arrays) != expected:
-        raise RuntimeError(
-            f"Expected {expected} Keras 3 layer weight arrays in {weights_path}, found {len(arrays)}"
-        )
-
-    trainable_weights = model.trainable_weights
-    if len(trainable_weights) != expected:
-        raise RuntimeError(
-            f"Expected {expected} trainable transformer weights, found {len(trainable_weights)}"
-        )
-
-    for model_idx, h5_idx in enumerate(KERAS3_LAYER_WEIGHT_PERMUTATION):
-        variable = trainable_weights[model_idx]
-        value = arrays[h5_idx]
-        if tuple(variable.shape.as_list()) != value.shape:
-            raise RuntimeError(
-                f"Weight shape mismatch for {variable.name}: model={tuple(variable.shape.as_list())}, "
-                f"h5={value.shape}"
-            )
-        variable.assign(value)
 
 
 def load_transformer_weights(model: tf.keras.Model, weights_path: Path) -> None:

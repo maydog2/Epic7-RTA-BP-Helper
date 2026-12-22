@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from pathlib import Path
+
+import h5py
 import numpy as np
 import tensorflow as tf
 
@@ -12,6 +16,53 @@ DEFAULT_NUM_HEADS = 4
 DEFAULT_FF_DIM = 256
 DEFAULT_NUM_LAYERS = 2
 DEFAULT_DROPOUT = 0.3
+
+
+def assign_keras3_layer_weights(model: tf.keras.Model, weights_path: Path) -> None:
+    """Load HDF5 weights whose group paths were saved with Windows separators."""
+    arrays = {}
+    with h5py.File(weights_path, "r") as weights_file:
+        def collect(name: str, obj: object) -> None:
+            name = name.replace("\\", "/")
+            if isinstance(obj, h5py.Dataset) and name.startswith("layers/") and "/vars/" in name:
+                arrays[name] = np.asarray(obj)
+
+        weights_file.visititems(collect)
+
+    layer_types = {
+        "Dense": "dense",
+        "Embedding": "embedding",
+        "LayerNormalization": "layer_normalization",
+        "MultiHeadAttention": "multi_head_attention",
+    }
+    attention_parts = ("_query_dense", "_key_dense", "_value_dense", "_output_dense")
+    counts: Counter[str] = Counter()
+    assignments = []
+    for layer in model.layers:
+        if not layer.weights:
+            continue
+        kind = layer_types.get(type(layer).__name__)
+        if kind is None:
+            raise RuntimeError(f"Unsupported transformer weight layer: {layer.name}")
+        index = counts[kind]
+        counts[kind] += 1
+        group = f"layers/{kind}_{index}" if index else f"layers/{kind}"
+        if kind == "multi_head_attention":
+            paths = [f"{group}/{part}/vars/{i}" for part in attention_parts for i in range(2)]
+        else:
+            paths = [f"{group}/vars/{i}" for i in range(len(layer.weights))]
+        values = [arrays.pop(path, None) for path in paths]
+        if len(values) != len(layer.weights) or any(
+            value is None or value.shape != tuple(weight.shape)
+            for value, weight in zip(values, layer.weights)
+        ):
+            raise RuntimeError(f"Missing or incompatible weights for {layer.name} in {weights_path}")
+        assignments.append((layer, values))
+
+    if arrays:
+        raise RuntimeError(f"Unexpected transformer weight arrays in {weights_path}: {sorted(arrays)}")
+    for layer, values in assignments:
+        layer.set_weights(values)
 
 
 def build_transformer_draft_model(
