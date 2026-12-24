@@ -1,33 +1,33 @@
 {
   "raw_path": "C:\\Users\\wuyuh\\PycharmProjects\\AI Projects\\E7_BP_Helper\\data\\epic7_match_history_raw.jsonl",
-  "labeled_match_count": 6746,
-  "train_match_count": 5396,
-  "test_match_count": 1350,
+  "labeled_match_count": 6558,
+  "train_match_count": 5246,
+  "test_match_count": 1312,
   "split_method": "played_at_or_match_id",
   "insufficient_data": false,
   "selected_hybrid_config": {
-    "prior_strength": 8.0,
-    "confidence_strength": 16.0,
+    "prior_strength": 10.0,
+    "confidence_strength": 20.0,
     "max_history_weight": 0.7
   },
   "metrics": {
-    "evaluated_decisions": 1350,
+    "evaluated_decisions": 1312,
     "formula": {
-      "top1_accuracy": 0.3851851851851852,
-      "mrr": 0.6241358024691376,
-      "ndcg_at_4": 0.7187260305592983
+      "top1_accuracy": 0.3673780487804878,
+      "mrr": 0.6138846544715466,
+      "ndcg_at_4": 0.7111665754398906
     },
     "hybrid": {
-      "top1_accuracy": 0.542962962962963,
-      "mrr": 0.723703703703706,
-      "ndcg_at_4": 0.7934050337722631
+      "top1_accuracy": 0.5769817073170732,
+      "mrr": 0.7444740853658555,
+      "ndcg_at_4": 0.8089302842812788
     },
     "context_level_hits": {
-      "actor_rule_bucket_hero": 4853,
-      "actor_bucket_hero": 537,
-      "actor_hero": 4,
-      "hero_global": 5
+      "actor_rule_bucket_hero": 5188,
+      "actor_bucket_hero": 31,
+      "actor_hero": 19,
+      "hero_global": 4
     },
-    "train_decision_count": 10792
+    "train_decision_count": 10492
   }
 }

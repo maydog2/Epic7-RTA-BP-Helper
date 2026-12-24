@@ -1,9 +1,9 @@
 {
   "device": "cpu",
   "weights_out": "C:\\Users\\wuyuh\\PycharmProjects\\AI Projects\\E7_BP_Helper\\data\\transformer\\rec_model_position_warfare.weights.h5",
-  "train_samples": 35739,
-  "validation_samples": 8937,
-  "parameters": 401468,
+  "train_samples": 45711,
+  "validation_samples": 11430,
+  "parameters": 403010,
   "config": {
     "epochs": 60,
     "batch_size": 64,
@@ -37,22 +37,22 @@
     "seed": 42
   },
   "monitor": "val_top_3_accuracy",
-  "best_epoch": 36,
-  "best_val_top_3_accuracy": 0.5140427350997925,
-  "best_val_top_5_accuracy": 0.6301891207695007,
-  "best_val_loss": 2.825962543487549,
+  "best_epoch": 47,
+  "best_val_top_3_accuracy": 0.5457567572593689,
+  "best_val_top_5_accuracy": 0.6585301756858826,
+  "best_val_loss": 2.72648549079895,
   "final_metrics": {
-    "loss": 2.2677359580993652,
-    "accuracy": 0.35977503657341003,
-    "top_3_accuracy": 0.6120484471321106,
-    "top_5_accuracy": 0.731441855430603,
-    "top_10_accuracy": 0.8684350252151489,
-    "val_loss": 2.834019184112549,
-    "val_accuracy": 0.29730334877967834,
-    "val_top_3_accuracy": 0.5114691853523254,
-    "val_top_5_accuracy": 0.6310842633247375,
-    "val_top_10_accuracy": 0.7828130125999451,
+    "loss": 2.2137701511383057,
+    "accuracy": 0.3709610402584076,
+    "top_3_accuracy": 0.6258449554443359,
+    "top_5_accuracy": 0.7445691227912903,
+    "top_10_accuracy": 0.8793507218360901,
+    "val_loss": 2.7305374145507812,
+    "val_accuracy": 0.31889763474464417,
+    "val_top_3_accuracy": 0.5440070033073425,
+    "val_top_5_accuracy": 0.658355176448822,
+    "val_top_10_accuracy": 0.8031495809555054,
     "lr": 9.999999747378752E-06
   },
-  "elapsed_seconds": 12059.71677494049
+  "elapsed_seconds": 879.7808203697205
 }
