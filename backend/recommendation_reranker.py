@@ -25,16 +25,16 @@ LOW_PICK_SYNERGY_THRESHOLD = float(os.environ.get("LOW_PICK_SYNERGY_THRESHOLD", 
 LOW_PICK_GUARD_REASON = "Low-pick conditional hero without enough response/synergy evidence"
 
 BUCKET_WEIGHTS: dict[str, dict[str, float]] = {
-    "2_3": {"model": 0.55, "synergy": 0.15, "response": 0.30},
-    "4": {"model": 0.65, "synergy": 0.20, "response": 0.15},
-    "5_protected": {"model": 0.55, "synergy": 0.35, "response": 0.10},
-    "6_protected": {"model": 0.55, "synergy": 0.25, "response": 0.20},
-    "7": {"model": 0.60, "synergy": 0.15, "response": 0.25},
-    "8_9": {"model": 0.50, "synergy": 0.20, "response": 0.30},
-    "10": {"model": 0.50, "synergy": 0.15, "response": 0.35},
+    "2_3": {"model": 0.52, "synergy": 0.18, "response": 0.30},
+    "4": {"model": 0.62, "synergy": 0.23, "response": 0.15},
+    "5_protected": {"model": 0.52, "synergy": 0.38, "response": 0.10},
+    "6_protected": {"model": 0.52, "synergy": 0.28, "response": 0.20},
+    "7": {"model": 0.57, "synergy": 0.18, "response": 0.25},
+    "8_9": {"model": 0.47, "synergy": 0.23, "response": 0.30},
+    "10": {"model": 0.47, "synergy": 0.18, "response": 0.35},
 }
 
-DEFAULT_BUCKET_WEIGHTS = {"model": 0.60, "synergy": 0.20, "response": 0.20}
+DEFAULT_BUCKET_WEIGHTS = {"model": 0.57, "synergy": 0.23, "response": 0.20}
 
 
 @dataclass(frozen=True)

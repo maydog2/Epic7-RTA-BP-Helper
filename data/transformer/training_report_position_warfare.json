@@ -1,9 +1,9 @@
 {
   "device": "cpu",
-  "weights_out": "C:\\Users\\wuyuh\\PycharmProjects\\AI Projects\\E7_BP_Helper\\data\\transformer\\rec_model_position_warfare.weights.h5",
-  "train_samples": 45711,
-  "validation_samples": 11430,
-  "parameters": 403010,
+  "weights_out": "C:\\Users\\wuyuh\\PycharmProjects\\AI Projects\\E7_BP_Helper\\build\\retrain-8322\\retrained.weights.h5",
+  "train_samples": 59202,
+  "validation_samples": 14796,
+  "parameters": 401211,
   "config": {
     "epochs": 60,
     "batch_size": 64,
@@ -37,22 +37,22 @@
     "seed": 42
   },
   "monitor": "val_top_3_accuracy",
-  "best_epoch": 47,
-  "best_val_top_3_accuracy": 0.5457567572593689,
-  "best_val_top_5_accuracy": 0.6585301756858826,
-  "best_val_loss": 2.72648549079895,
+  "best_epoch": 32,
+  "best_val_top_3_accuracy": 0.5596107244491577,
+  "best_val_top_5_accuracy": 0.6770073175430298,
+  "best_val_loss": 2.62451434135437,
   "final_metrics": {
-    "loss": 2.2137701511383057,
-    "accuracy": 0.3709610402584076,
-    "top_3_accuracy": 0.6258449554443359,
-    "top_5_accuracy": 0.7445691227912903,
-    "top_10_accuracy": 0.8793507218360901,
-    "val_loss": 2.7305374145507812,
-    "val_accuracy": 0.31889763474464417,
-    "val_top_3_accuracy": 0.5440070033073425,
-    "val_top_5_accuracy": 0.658355176448822,
-    "val_top_10_accuracy": 0.8031495809555054,
-    "lr": 9.999999747378752E-06
+    "loss": 2.24831485748291,
+    "accuracy": 0.3639572858810425,
+    "top_3_accuracy": 0.6210432052612305,
+    "top_5_accuracy": 0.7430323362350464,
+    "top_10_accuracy": 0.8739400506019592,
+    "val_loss": 2.6305150985717773,
+    "val_accuracy": 0.31366586685180664,
+    "val_top_3_accuracy": 0.5577182769775391,
+    "val_top_5_accuracy": 0.6760610938072205,
+    "val_top_10_accuracy": 0.8192754983901978,
+    "lr": 1.5625000742147677e-05
   },
-  "elapsed_seconds": 879.7808203697205
+  "elapsed_seconds": 730.674402475357
 }
