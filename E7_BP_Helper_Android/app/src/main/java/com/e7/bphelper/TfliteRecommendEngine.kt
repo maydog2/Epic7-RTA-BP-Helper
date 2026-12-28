@@ -25,13 +25,28 @@ class TfliteRecommendEngine(
     fun predictWithScores(
         input: DraftRecommendInput,
         tensors: InferenceTensors,
+        fullWeight: Double = 0.0,
+        simulations: Map<Int, InferenceTensors> = emptyMap(),
     ): TflitePickResult {
         val normalizedRule = normalizeWarfareRules(input.warfareRules)
-        val probs = if (normalizedRule == InferenceArrayBuilder.WARFARE_RULE_ANY) {
-            predictAnyRule(tensors)
+        val probs = if (simulations.isEmpty()) {
+            predictProbabilities(tensors, normalizedRule)
         } else {
-            val ruleTensors = tensors.withWarfareRuleId(metadata.warfareRuleId(normalizedRule))
-            ranker.maskAndNormalizeProbs(runInference(ruleTensors), tensors.candidateMask)
+            val results = simulations.mapValues { predictProbabilities(it.value, normalizedRule) }
+            // Ignore the one row in which this candidate was filling the banned slot.
+            val median = FloatArray(metadata.numHeroes) { id ->
+                val scores = results.mapNotNull { (replacement, row) ->
+                    if (id == replacement) null else row[id]
+                }.sorted()
+                (scores[(scores.size - 1) / 2] + scores[scores.size / 2]) / 2f
+            }
+            ranker.maskAndNormalizeProbs(median, tensors.candidateMask)
+        }
+        if (simulations.isNotEmpty() && fullWeight > 0.0) {
+            val fullProbs = predictProbabilities(tensors, normalizedRule)
+            for (index in probs.indices) {
+                probs[index] = ((1.0 - fullWeight) * probs[index] + fullWeight * fullProbs[index]).toFloat()
+            }
         }
 
         val unavailableHeroes = unavailableHeroesFromDraft(input)
@@ -54,6 +69,12 @@ class TfliteRecommendEngine(
             topHeroes = ranked.topHeroes,
             modelScores = modelScores,
         )
+    }
+
+    private fun predictProbabilities(tensors: InferenceTensors, rule: String): FloatArray {
+        if (rule == InferenceArrayBuilder.WARFARE_RULE_ANY) return predictAnyRule(tensors)
+        val ruleTensors = tensors.withWarfareRuleId(metadata.warfareRuleId(rule))
+        return ranker.maskAndNormalizeProbs(runInference(ruleTensors), tensors.candidateMask)
     }
 
     private fun predictAnyRule(tensors: InferenceTensors): FloatArray {

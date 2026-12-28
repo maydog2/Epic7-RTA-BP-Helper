@@ -15,6 +15,13 @@ class RecommendationArtifacts(context: Context) {
     val finalBanConfig: FinalBanConfig by lazy { loadFinalBanConfig() }
     val finalBanStats: FinalBanStatsPayload by lazy { loadFinalBanStats() }
     val heroAppearanceCounts: Map<String, Int> by lazy { loadHeroAppearanceCounts() }
+    val plannedBanScores: Map<Int, Map<String, Double>> by lazy {
+        val root = JSONObject(loadAssetText("data/planned_ban_interference.json"))
+        root.keys().asSequence().associate { order ->
+            val scores = root.getJSONObject(order)
+            order.toInt() to scores.keys().asSequence().associateWith { scores.getDouble(it) }
+        }
+    }
 
     private fun loadAssetText(path: String): String {
         return appContext.assets.open(path).use { stream ->

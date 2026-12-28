@@ -6,9 +6,10 @@ import {
   type DraftPick,
   type Team,
 } from "../draftLogic";
-import type { AppLanguage } from "../i18n";
+import { t, type AppLanguage } from "../i18n";
 import type { Hero } from "../types";
 import { HeroAvatar } from "./HeroAvatar";
+import { MaterialSymbol } from "./MaterialSymbol";
 
 export function TeamPanel(props: {
   title: string;
@@ -18,6 +19,9 @@ export function TeamPanel(props: {
   heroByCode: Map<string, Hero>;
   language: AppLanguage;
   selectedBanCodes: Set<string>;
+  plannedBan?: string | null;
+  suggestedBan?: string | null;
+  onPlanBan?: (code: string | null) => void;
   currentDraftStep: CurrentDraftStep;
   emptySlotLabel: string;
   bannedLabel: string;
@@ -41,23 +45,33 @@ export function TeamPanel(props: {
         {slots.map((slot, index) => {
           const hero = slot.pick ? props.heroByCode.get(slot.pick.code) : null;
           const showBanMark = Boolean(slot.pick && props.selectedBanCodes.has(slot.pick.code));
+          const planned = Boolean(slot.pick && props.plannedBan === slot.pick.code);
+          const canPlan = props.onPlanBan && slot.pick && !slot.isBanProtected;
+          const suggested = canPlan && !props.plannedBan && props.suggestedBan === slot.pick?.code;
+          const name = slot.pick
+            ? getHeroName(props.heroLookup, slot.pick.code, props.language)
+            : props.emptySlotLabel;
           return (
             <div
               className={`pick-slot${slot.pick ? " filled" : ""}${slot.isBanProtected ? " ban-protected" : ""}${slot.isCurrentStep ? " current-step" : ""}`}
               key={slot.pick?.code ?? index}
-              title={
-                slot.pick
-                  ? getHeroName(props.heroLookup, slot.pick.code, props.language)
-                  : props.emptySlotLabel
-              }
+              title={name}
             >
               {hero ? (
                 <div className={`pick-slot-hero${showBanMark ? " banned" : ""}`}>
-                  <HeroAvatar
-                    hero={hero}
-                    displayName={getHeroName(props.heroLookup, slot.pick!.code, props.language)}
-                    size="small"
-                  />
+                  <HeroAvatar hero={hero} displayName={name} size="small" />
+                  {canPlan && (
+                    <button
+                      type="button"
+                      className="plan-target"
+                      aria-pressed={planned}
+                      aria-label={`${t(props.language, suggested ? "suggestedBan" : "plannedBan")} · ${name}`}
+                      onClick={() => props.onPlanBan?.(planned ? null : hero.code)}
+                    />
+                  )}
+                  {(canPlan || planned) && (
+                    <MaterialSymbol name="flag" className={`plan-flag${planned ? " marked" : suggested ? " suggested" : ""}`} />
+                  )}
                   {showBanMark && <PickBanOverlay label={props.bannedLabel} />}
                 </div>
               ) : null}

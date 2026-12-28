@@ -1,5 +1,5 @@
 import { getHeroName, type CurrentDraftStep, type DraftPick } from "../draftLogic";
-import type { AppLanguage } from "../i18n";
+import { t, type AppLanguage } from "../i18n";
 import type { Hero } from "../types";
 import { HeroAvatar } from "./HeroAvatar";
 import { MaterialSymbol } from "./MaterialSymbol";
@@ -33,6 +33,11 @@ export function DraftPanel(props: {
   canReset: boolean;
   onReset: () => void;
   selectedBanCodes: Set<string>;
+  plannedBan: string | null;
+  suggestedBan: string | null;
+  followUp: { name: string; hint: string } | null;
+  canPlanBan: boolean;
+  onPlanBan: (code: string | null) => void;
   currentDraftStep: CurrentDraftStep;
   labels: DraftPanelLabels;
 }) {
@@ -144,6 +149,53 @@ export function DraftPanel(props: {
         </div>
       </div>
       <span className="section-label">{props.labels.pick}</span>
+      {(props.canPlanBan || props.plannedBan) && (
+        <div className="ban-plan" aria-live="polite">
+          <MaterialSymbol name="flag" />
+          {props.plannedBan ? (
+            <>
+              <div>
+                <strong>{t(props.language, "plannedBan")}</strong>
+                <span>{getHeroName(props.heroLookup, props.plannedBan, props.language)}</span>
+              </div>
+              <button
+                type="button"
+                aria-label={t(props.language, "clearPlan")}
+                title={t(props.language, "clearPlan")}
+                onClick={() => props.onPlanBan(null)}
+              >
+                <MaterialSymbol name="close" />
+              </button>
+            </>
+          ) : props.suggestedBan ? (
+            <button
+              type="button"
+              className="accept-ban"
+              title={props.followUp?.hint}
+              aria-description={props.followUp?.hint}
+              onClick={() => props.onPlanBan(props.suggestedBan)}
+            >
+              {props.followUp ? (
+                <span className="ban-pick-pair">
+                  <strong>Ban</strong>
+                  <span>{getHeroName(props.heroLookup, props.suggestedBan, props.language)}</span>
+                  <strong>Pick</strong>
+                  <span>{props.followUp.name}</span>
+                </span>
+              ) : (
+                <span className="ban-suggestion-copy">
+                  <strong>{t(props.language, "suggestedBan")}</strong>
+                  <span>{getHeroName(props.heroLookup, props.suggestedBan, props.language)}</span>
+                  <small>{t(props.language, "otherBan")}</small>
+                </span>
+              )}
+              <span className="accept-ban-label">{t(props.language, "acceptBan")}</span>
+            </button>
+          ) : (
+            <span>{t(props.language, "planHint")}</span>
+          )}
+        </div>
+      )}
       <div className="team-columns">
         <TeamPanel
           title={props.labels.ally}
@@ -160,6 +212,9 @@ export function DraftPanel(props: {
         <TeamPanel
           title={props.labels.enemy}
           team="enemy"
+          plannedBan={props.plannedBan}
+          suggestedBan={props.suggestedBan}
+          onPlanBan={props.canPlanBan ? props.onPlanBan : undefined}
           picks={props.enemyPicks}
           heroLookup={props.heroLookup}
           heroByCode={props.heroByCode}

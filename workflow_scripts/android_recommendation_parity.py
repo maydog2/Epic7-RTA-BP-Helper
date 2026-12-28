@@ -35,6 +35,7 @@ FIXTURES_PATH = WORKFLOW_DIR / "android_recommendation_parity_fixtures.json"
 REPORT_PATH = PROJECT_ROOT / "data" / "transformer" / "android_recommendation_parity_report.json"
 
 REQUIRED_ARTIFACTS = [
+    "planned_ban_interference.json",
     "preban_stats.json",
     "first_pick_records.json",
     "reranker_synergy_stats.json",

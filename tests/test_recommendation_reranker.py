@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from backend.recommendation_reranker import (
     HeroAppearanceStat,
+    ResponseEntry,
     apply_low_pick_top3_guard,
     evaluate_low_pick_support,
     reorder_with_low_pick_top3_guard,
@@ -133,6 +134,37 @@ class LowPickTop3GuardOrderingTests(unittest.TestCase):
 
 
 class RerankCandidatesGuardIntegrationTests(unittest.TestCase):
+    def test_plan_removes_only_the_target_response_and_preserves_top_ten(self) -> None:
+        candidates = ["specialist", "flex", "other"] + [f"hero{i}" for i in range(8)]
+        for order, bucket, first_team, expected in (
+            (8, "8_9", "My Team", 0.16),
+            (9, "8_9", "My Team", 0.24),
+            (10, "10", "Enemy Team", 0.0),
+        ):
+            lookup = {
+                (bucket, "specialist", "A"): ResponseEntry(0.8, 20),
+                (bucket, "flex", "A"): ResponseEntry(0.8, 20),
+                (bucket, "flex", "B"): ResponseEntry(0.4, 20),
+                (bucket, "other", "B"): ResponseEntry(0.6, 20),
+            }
+            with self.subTest(order=order), patch("backend.recommendation_reranker.load_response_lookup", return_value=lookup):
+                result = rerank_candidates(
+                    candidates=candidates,
+                    model_scores=dict.fromkeys(candidates, 1.0),
+                    ally_picks=["a", "b", "c", "d"][:order - 5],
+                    enemy_picks=["A", "B", "C", "D", "E"][:5 if order == 10 else 4],
+                    unavailable_heroes=set(),
+                    position_bucket=bucket,
+                    first_pick_team=first_team,
+                    planned_ban="A",
+                )
+                scores = {item["hero"]: item["enemy_response_score"] for item in result["debug_recommendations"]}
+                self.assertEqual(scores["specialist"], expected)
+                self.assertAlmostEqual(scores["flex"], 0.4 + expected / 4)
+                self.assertEqual(scores["other"], 0.6)
+                self.assertEqual(result["top_10_heroes"][0], "other")
+                self.assertCountEqual(result["top_10_heroes"], candidates[:10])
+
     def setUp(self) -> None:
         reset_cached_stats()
 

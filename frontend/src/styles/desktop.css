@@ -350,6 +350,134 @@ select:focus {
   height: var(--draft-pick-slot);
 }
 
+.ban-plan {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: calc(2 * var(--draft-col-w) + 8px);
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--primary-12);
+  color: var(--gold-bright);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ban-plan strong {
+  display: block;
+}
+
+.ban-plan div span {
+  color: var(--text-main);
+}
+
+.ban-plan button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  padding: 6px;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+}
+
+.ban-plan .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.ban-plan button:hover {
+  background: var(--primary-18);
+}
+
+.ban-plan .accept-ban {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0;
+  text-align: left;
+  border-radius: 6px;
+}
+
+.ban-suggestion-copy > span,
+.ban-pick-pair > span {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.ban-pick-pair {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.ban-pick-pair > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ban-suggestion-copy small {
+  display: block;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.accept-ban-label {
+  flex: none;
+  color: var(--bg-main);
+  background: var(--gold-bright);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-weight: 700;
+}
+
+.plan-target {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.plan-target:hover,
+.plan-target:focus-visible,
+.plan-target[aria-pressed="true"] {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.material-symbols-outlined.plan-flag {
+  position: absolute;
+  bottom: -2px;
+  right: -3px;
+  pointer-events: none;
+  padding: 3px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-main);
+  color: var(--text-muted);
+  border-color: var(--border-soft-strong);
+  font-size: 14px;
+}
+
+.plan-flag.suggested {
+  color: var(--gold-bright);
+  border-color: currentColor;
+  font-variation-settings: "FILL" 0;
+}
+
+.plan-flag.marked {
+  background: var(--gold-bright);
+  color: var(--bg-main);
+  font-variation-settings: "FILL" 1;
+}
+
 .pick-slot-hero .hero-avatar.small,
 .pick-slot-hero .avatar-fallback.small {
   box-sizing: border-box;
@@ -623,6 +751,7 @@ select:focus {
 }
 
 .ban-priority-label {
+  max-width: 64px;
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 0.62rem;

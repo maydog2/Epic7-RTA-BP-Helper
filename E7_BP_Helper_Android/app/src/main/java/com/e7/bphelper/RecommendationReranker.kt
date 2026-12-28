@@ -22,6 +22,8 @@ class RecommendationReranker(
         positionBucket: String,
         firstPickTeam: String?,
         topK: Int = 10,
+        plannedBan: String? = null,
+        fullWeight: Double = 0.0,
     ): RerankResult {
         if (positionBucket == "1") {
             throw IllegalArgumentException("Bucket 1 must be handled by first_pick_recommender, not reranker")
@@ -49,16 +51,23 @@ class RecommendationReranker(
         val firstPickSide = DraftPositionUtils.parseFirstPickSide(firstPickTeam)
         val componentScores = mutableMapOf<String, ComponentScores>()
         var hasAnyStatSignal = false
+        val remainingEnemies = enemyPicks.filter { it != plannedBan }
 
         filteredCandidates.forEach { candidate ->
             val synergyScore = lookupSynergy(candidate, allyPicks)
-            val responseScore = lookupEnemyResponseScore(
+            val fullResponse = lookupEnemyResponseScore(
                 candidate = candidate,
                 allyPicks = allyPicks,
                 enemyPicks = enemyPicks,
                 positionBucket = positionBucket,
                 firstPickSide = firstPickSide,
             )
+            val responseScore = if (plannedBan == null) {
+                fullResponse
+            } else {
+                val remaining = lookupGeneralResponse(candidate, remainingEnemies, positionBucket)
+                remaining + fullWeight * (fullResponse - remaining)
+            }
             if (synergyScore > 0.0 || responseScore > 0.0) {
                 hasAnyStatSignal = true
             }
@@ -104,7 +113,7 @@ class RecommendationReranker(
         )
     }
 
-    private fun lookupSynergy(candidate: String, allyPicks: List<String>): Double {
+    internal fun lookupSynergy(candidate: String, allyPicks: List<String>): Double {
         val matchedScores = allyPicks.mapNotNull { allyHero ->
             if (allyHero.isBlank() || allyHero == "unknown" || allyHero == candidate) {
                 return@mapNotNull null

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchHeroes, fetchPrebanRecommendation, fetchRecommendation, type PrebanSide } from "./api";
+import { fetchHeroRoster, fetchPrebanRecommendation, fetchRecommendation, type PrebanSide } from "./api";
 import { CompactMenu } from "./components/CompactMenu";
 import { DraftPanel } from "./components/DraftPanel";
 import { HeroAvatar } from "./components/HeroAvatar";
@@ -70,6 +70,8 @@ export default function App() {
   const [prebanRecommendLoading, setPrebanRecommendLoading] = useState(false);
   const [aiRecommendError, setAiRecommendError] = useState<string | null>(null);
   const [selectedBanCode, setSelectedBanCode] = useState<string | null>(null);
+  const [supportsPlannedBan, setSupportsPlannedBan] = useState(false);
+  const [plannedBanCode, setPlannedBanCode] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
@@ -134,6 +136,25 @@ export default function App() {
     [draftPicks, prebanPicks],
   );
   const nextPickTeam = draftPicks.length < PICK_ORDER_PATTERN.length ? getPickTeam(firstPickTeam, draftPicks.length) : null;
+  const firstPlanningStep = firstPickTeam === "My Team" ? 7 : 9;
+  const canPlanBan = supportsPlannedBan && nextPickTeam === "user" && draftPicks.length >= firstPlanningStep;
+  const requestedPlan = canPlanBan || draftComplete ? plannedBanCode : null;
+  const suggestedBan = canPlanBan && !plannedBanCode && aiRecommendation?.phase === "pick"
+    ? aiRecommendation.suggested_ban
+    : undefined;
+  const followUpPick = suggestedBan && firstPickTeam === "Enemy Team" && draftPicks.length === 9
+    ? aiRecommendation?.suggested_pick
+    : undefined;
+  const against = aiRecommendation?.suggested_against;
+  const followUpName = followUpPick && heroLookup.has(followUpPick) && !selectedCodes.has(followUpPick)
+    ? getHeroName(heroLookup, followUpPick, language)
+    : null;
+  const followUpHint = followUpName
+    ? t(language, against && against !== suggestedBan && enemyPicks.some(pick => pick.code === against)
+      ? "followUpAgainst" : "followUpPick")
+      .replace("{pick}", followUpName)
+      .replace("{enemy}", against ? getHeroName(heroLookup, against, language) : "")
+    : null;
   const canSelectHero = prebanPicks.length < MAX_PREBAN_SIZE || Boolean(nextPickTeam);
   const prebanOrder = PREBAN_ORDER;
 
@@ -229,9 +250,10 @@ export default function App() {
   }, [currentPrebanSide, filteredHeroes, inPrebanPhase, prebanPicks, selectedCodes]);
 
   useEffect(() => {
-    fetchHeroes()
-      .then((nextHeroes) => {
-        setHeroes(nextHeroes);
+    fetchHeroRoster()
+      .then((roster) => {
+        setHeroes(roster.heroes);
+        setSupportsPlannedBan(roster.supportsPlannedBan);
         setError(null);
       })
       .catch((nextError) => {
@@ -345,6 +367,8 @@ export default function App() {
 
     setAiRecommendLoading(true);
     setAiRecommendError(null);
+    setAiRecommendation(null);
+    let active = true;
 
     const timer = window.setTimeout(() => {
       fetchRecommendation({
@@ -354,20 +378,26 @@ export default function App() {
         enemyPreban: enemyPrebanCodesForAi,
         firstPickTeam,
         warfareRules: warfareRule,
+        plannedBan: requestedPlan,
       })
         .then((data) => {
-          setAiRecommendation(data);
+          if (active) setAiRecommendation(data);
         })
         .catch((nextError) => {
+          if (!active) return;
           setAiRecommendError(nextError instanceof Error ? nextError.message : t(language, "loadPickSuggestionsFailed"));
         })
         .finally(() => {
-          setAiRecommendLoading(false);
+          if (active) setAiRecommendLoading(false);
         });
-    }, 380);
+    }, requestedPlan ? 100 : 380);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [
+    requestedPlan,
     enemyPickCodesForAi,
     enemyPrebanCodesForAi,
     firstPickTeam,
@@ -420,6 +450,7 @@ export default function App() {
     }
 
     setFirstPickTeam(nextFirstPickTeam);
+    setPlannedBanCode(null);
     setDraftPicks([]);
     setSelectedBanCode(null);
     setPrebanSuggestionsCache(null);
@@ -456,6 +487,7 @@ export default function App() {
     }
 
     if (draftPicks.length > 0) {
+      if (draftPicks.length <= firstPlanningStep) setPlannedBanCode(null);
       setDraftPicks((current) => current.slice(0, -1));
       return;
     }
@@ -691,6 +723,12 @@ export default function App() {
           canUndo={selectedBanCode != null || prebanPicks.length > 0 || draftPicks.length > 0}
           onUndo={undoLastPick}
           selectedBanCodes={selectedBanSet}
+          plannedBan={selectedBanCode ? null : plannedBanCode}
+          suggestedBan={suggestedBan && enemyPicks.some(pick => pick.code === suggestedBan)
+            && !isBanProtectedHero(suggestedBan, userPicks, enemyPicks) ? suggestedBan : null}
+          followUp={followUpName && followUpHint ? { name: followUpName, hint: followUpHint } : null}
+          canPlanBan={canPlanBan}
+          onPlanBan={setPlannedBanCode}
           currentDraftStep={currentDraftStep}
           labels={draftLabels}
         />
@@ -856,6 +894,9 @@ export default function App() {
               </div>
             </div>
             {aiRecommendError && <p className="ai-recommend-error">{aiRecommendError}</p>}
+            {canPlanBan && requestedPlan && aiRecommendation && !aiRecommendation.planned_ban && (
+              <p className="ai-recommend-error">{t(language, "planOnly")}</p>
+            )}
             <div className="ai-recommend-list">
               {(showPickRecommendLoading || showPrebanRecommendLoading) && (
                 <p className="empty-state">{t(language, "loadingSuggestions")}</p>
@@ -933,7 +974,11 @@ export default function App() {
                           <span className="ai-recommend-pct">{rateLabel}</span>
                           {banPhase ? (
                             <span className={`ban-priority-label rank-${Math.min(index + 1, 4)}`}>
-                              {t(language, banPriorityLabelKey(index))}
+                              {t(language, activeRecommendation.planned_ban === code
+                                ? "plannedBan"
+                                : activeRecommendation.planned_ban && index === 0
+                                  ? "changeBan"
+                                  : banPriorityLabelKey(index))}
                             </span>
                           ) : null}
                         </span>

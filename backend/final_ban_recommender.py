@@ -40,6 +40,10 @@ WEIGHT_LACK_RESPONSE = 0.40
 WEIGHT_POSITION_THREAT = 0.12
 BAN_RATE_EXPONENT = 3.0
 BAN_RATE_RANK_WEIGHTS = (1.35, 1.0, 0.78, 0.62)
+FIRST_SIDE_PLAN_WEIGHT = 0.30
+LAST_PICK_PLAN_RATE = 99.0
+SUGGESTION_MIN_SCORE = 0.50
+SUGGESTION_MIN_LEAD = {8: 0.06, 9: 0.04, 10: 0.03}
 BANNABLE_SOLE_COUNTER_COVERAGE_MULTIPLIER = 0.25
 
 SUPPORTED_RESPONSE_BUCKETS = frozenset({"2_3", "4", "7", "8_9", "10"})
@@ -518,6 +522,35 @@ def _score_to_display_rates(recommendations: list[dict[str, object]]) -> list[fl
     return [(score / total_score) * 100.0 for score in sharpened_scores]
 
 
+def _planned_ban_rates(
+    recommendations: list[dict[str, object]], target: str, first_pick_team: str
+) -> dict[str, float]:
+    """Adjust display priorities after scoring the full, real draft."""
+    rates = _score_to_display_rates(recommendations)
+    if not any(rates):
+        rates = [100.0 / len(recommendations)] * len(recommendations)
+    base = {str(item["hero"]): rate for item, rate in zip(recommendations, rates)}
+    if len(base) == 1:
+        return {target: 100.0}
+    if first_pick_team == "Enemy Team":
+        others = {hero: rate for hero, rate in base.items() if hero != target}
+        total = sum(others.values())
+        remaining = 100.0 - LAST_PICK_PLAN_RATE
+        adjusted = {
+            hero: remaining * (rate / total if total else 1.0 / len(others))
+            for hero, rate in others.items()
+        }
+        adjusted[target] = LAST_PICK_PLAN_RATE
+        return adjusted
+
+    last_rate = next((rate for item, rate in zip(recommendations, rates) if item["order"] == 10), 0.0)
+    gap = max(0.0, last_rate - base[target]) / 100.0
+    weight = FIRST_SIDE_PLAN_WEIGHT * (1.0 - gap)
+    adjusted = {hero: rate * (1.0 - weight) for hero, rate in base.items()}
+    adjusted[target] += 100.0 * weight
+    return adjusted
+
+
 def recommend_final_bans(
     ally_picks: list[dict[str, object]],
     enemy_picks: list[dict[str, object]],
@@ -532,6 +565,7 @@ def recommend_final_bans(
     response_lookup: dict[tuple[str, str, str], ResponseEntry] | None = None,
     response_evidence: set[str] | None = None,
     final_ban_stats: dict[str, object] | None = None,
+    planned_ban: str | None = None,
 ) -> dict[str, object]:
     candidates, filtered_out = build_ban_candidates(
         ally_picks=ally_picks,
@@ -642,17 +676,74 @@ def recommend_final_bans(
         )
 
     recommendations.sort(key=_sort_key)
+    # The opposing tenth pick was still hidden when the plan was made.
+    if planned_ban and any(item["hero"] == planned_ban and item["order"] != 10 for item in recommendations):
+        priorities = _planned_ban_rates(recommendations, planned_ban, first_pick_team)
+        recommendations.sort(key=lambda item: priorities[str(item["hero"])], reverse=True)
+    else:
+        planned_ban = None
     limited = recommendations[: max(top_k, 0)]
-
-    top_rates = _score_to_display_rates(limited)
+    top_rates = (
+        [priorities[str(item["hero"])] for item in limited]
+        if planned_ban else _score_to_display_rates(limited)
+    )
 
     return {
         "phase": "ban",
+        **({"planned_ban": planned_ban} if planned_ban else {}),
         "handled_by": handled_by,
         "top_10_heroes": [item["hero"] for item in limited],
         "top_10_rates": top_rates,
         "recommendations": limited,
     }
+
+
+def planning_pick_order(first_pick_team: str, allies: int, enemies: int) -> int | None:
+    if first_pick_team == "My Team" and allies in (3, 4) and enemies == 4:
+        return allies + enemies + 1
+    if first_pick_team == "Enemy Team" and (allies, enemies) == (4, 5):
+        return 10
+    return None
+
+
+def _suggestion_score(item: dict[str, object]) -> float:
+    # Compare unsharpened signals. Display rates already reward the top rank.
+    return (
+        0.40 * float(item["ally_lack_response_score"])
+        + 0.25 * float(item["enemy_synergy_core_score"])
+        + 0.20 * float(item["historical_ban_rate"])
+        + 0.15 * float(item["enemy_position_threat_score"])
+    )
+
+
+def _suggested_target(recommendations: list[dict[str, object]], order: int) -> str | None:
+    if len(recommendations) < 2:
+        return None
+    ranked = sorted(((_suggestion_score(item), str(item["hero"])) for item in recommendations), reverse=True)
+    best, target = ranked[0]
+    if best < SUGGESTION_MIN_SCORE or round(best - ranked[1][0], 8) < SUGGESTION_MIN_LEAD[order]:
+        return None
+    return target
+
+
+def suggest_planned_ban(
+    user_team_picks: list[str],
+    enemy_team_picks: list[str],
+    first_pick_team: str,
+    *,
+    ally_preban: list[str] | None = None,
+    enemy_preban: list[str] | None = None,
+    warfare_rules: str = WARFARE_RULE_ANY,
+) -> str | None:
+    order = planning_pick_order(first_pick_team, len(user_team_picks), len(enemy_team_picks))
+    if order is None or len(set(enemy_team_picks)) != len(enemy_team_picks):
+        return None
+    # Only the real picks so far are known. Never apply a plan boost here.
+    result = recommend_final_bans_from_lists(
+        user_team_picks, enemy_team_picks, first_pick_team,
+        ally_preban=ally_preban, enemy_preban=enemy_preban, warfare_rules=warfare_rules,
+    )
+    return _suggested_target(result["recommendations"], order)
 
 
 def recommend_final_bans_from_lists(
@@ -666,6 +757,7 @@ def recommend_final_bans_from_lists(
     warfare_rules: str = WARFARE_RULE_ANY,
     top_k: int = MAX_BANNABLE_ENEMY_PICKS,
     final_ban_stats: dict[str, object] | None = None,
+    planned_ban: str | None = None,
 ) -> dict[str, object]:
     ally_picks = derive_ordered_picks(user_team_picks, first_pick_team=first_pick_team, side="ally")
     enemy_picks = derive_ordered_picks(enemy_team_picks, first_pick_team=first_pick_team, side="enemy")
@@ -679,4 +771,5 @@ def recommend_final_bans_from_lists(
         warfare_rules=warfare_rules,
         top_k=top_k,
         final_ban_stats=final_ban_stats,
+        planned_ban=planned_ban,
     )

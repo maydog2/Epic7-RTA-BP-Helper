@@ -198,7 +198,11 @@ def export_recommendation_artifacts(*, output_dir: Path) -> dict[str, str | int]
     data_dir.mkdir(parents=True, exist_ok=True)
 
     final_ban_stats = export_final_ban_stats()
+    interference: dict[str, dict[str, float]] = {}
+    for row in export_csv_rows(RERANKER_DATA_DIR / "planned_ban_interference.csv"):
+        interference.setdefault(row["order"], {})[row["hero"]] = float(row["score"])
     artifacts = {
+        "planned_ban_interference.json": interference,
         "preban_stats.json": export_preban_stats(),
         "first_pick_records.json": export_first_pick_records(),
         "reranker_synergy_stats.json": export_synergy_stats(),

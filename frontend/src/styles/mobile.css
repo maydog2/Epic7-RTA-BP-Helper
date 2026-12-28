@@ -449,6 +449,16 @@
     margin-top: 50px;
   }
 
+  .ban-plan {
+    width: 100%;
+    padding: 6px;
+    gap: 4px;
+  }
+
+  .ban-plan > .material-symbols-outlined {
+    display: none;
+  }
+
   .draft-heading .panel-link-button {
     --draft-action-btn-size: 42px;
     position: relative;
