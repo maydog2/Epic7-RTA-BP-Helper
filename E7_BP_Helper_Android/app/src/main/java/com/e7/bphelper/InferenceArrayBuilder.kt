@@ -44,6 +44,13 @@ class InferenceArrayBuilder(
             sideIds[slotIndex] = if (sideName == "ally") metadata.allySideId else metadata.enemySideId
         }
 
+        val roleIds = IntArray(metadata.draftSlots) { index ->
+            metadata.roleIdForHeroId(heroIds[index])
+        }
+        val elementIds = IntArray(metadata.draftSlots) { index ->
+            metadata.elementIdForHeroId(heroIds[index])
+        }
+
         val allyPrebanIds = padHeroIds(allyPreban.map(metadata::heroId))
         val enemyPrebanIds = padHeroIds(enemyPreban.map(metadata::heroId))
         val allyPrebanRoleIds = IntArray(metadata.maxPreban) { index ->
@@ -64,9 +71,6 @@ class InferenceArrayBuilder(
             allyPrebanIds = allyPrebanIds,
             enemyPrebanIds = enemyPrebanIds,
         )
-
-        val roleIds = IntArray(metadata.draftSlots) { metadata.roleIdForHeroId(heroIds[it]) }
-        val elementIds = IntArray(metadata.draftSlots) { metadata.elementIdForHeroId(heroIds[it]) }
 
         val draftStep = ordered.size
         val nextOrder = minOf(draftStep + 1, metadata.draftSlots)
@@ -97,43 +101,6 @@ class InferenceArrayBuilder(
             currentSideId = currentSideId,
             warfareRuleId = warfareRuleId,
         )
-    }
-
-    fun plannedBanSimulations(
-        original: InferenceTensors,
-        target: String,
-        appearances: Map<String, Int>,
-        scores: Map<String, Double>,
-    ): Map<Int, InferenceTensors> {
-        val targetId = metadata.heroToId[target] ?: return emptyMap()
-        val slot = original.draftHeroIds.indexOf(targetId)
-        if (slot < 0 || original.draftSideIds[slot] != metadata.enemySideId) return emptyMap()
-        val ranked = appearances.keys
-            .filter { appearances.getValue(it) >= MIN_REPLACEMENT_APPEARANCES && it in metadata.heroToId }
-            .sortedWith(
-                compareBy<String> { scores[it] ?: Double.POSITIVE_INFINITY }
-                    .thenByDescending { appearances.getValue(it) }.thenBy { it },
-            )
-        val replacements = mutableListOf<Int>()
-        val counts = mutableMapOf<Int, Int>()
-        for (hero in ranked) {
-            val id = metadata.heroToId.getValue(hero)
-            val role = metadata.roleIdForHeroId(id)
-            val count = counts[role] ?: 0
-            if (original.candidateMask[id] <= 0f || count >= MAX_REPLACEMENTS_PER_ROLE) continue
-            counts[role] = count + 1
-            replacements.add(id)
-            if (replacements.size == PLANNED_BAN_SIMULATIONS) break
-        }
-        if (replacements.size < 2) return emptyMap()
-        return replacements.associateWith { id ->
-            original.copy(
-                draftHeroIds = original.draftHeroIds.copyOf().apply { this[slot] = id },
-                draftRoleIds = original.draftRoleIds.copyOf().apply { this[slot] = metadata.roleIdForHeroId(id) },
-                draftElementIds = original.draftElementIds.copyOf().apply { this[slot] = metadata.elementIdForHeroId(id) },
-                candidateMask = original.candidateMask.copyOf().apply { this[id] = 0f },
-            )
-        }
     }
 
     private fun normalizePicks(picks: List<String>): List<String> {
@@ -245,9 +212,6 @@ class InferenceArrayBuilder(
     }
 
     companion object {
-        private const val PLANNED_BAN_SIMULATIONS = 8
-        private const val MIN_REPLACEMENT_APPEARANCES = 500
-        private const val MAX_REPLACEMENTS_PER_ROLE = 2
         const val WARFARE_RULE_ANY = "ANY"
     }
 }

@@ -25,29 +25,34 @@ class TfliteRecommendEngine(
     fun predictWithScores(
         input: DraftRecommendInput,
         tensors: InferenceTensors,
-        fullWeight: Double = 0.0,
-        simulations: Map<Int, InferenceTensors> = emptyMap(),
     ): TflitePickResult {
         val normalizedRule = normalizeWarfareRules(input.warfareRules)
-        val probs = if (simulations.isEmpty()) {
-            predictProbabilities(tensors, normalizedRule)
+        fun predictDraft(draft: InferenceTensors) = if (normalizedRule == InferenceArrayBuilder.WARFARE_RULE_ANY) {
+            predictAnyRule(draft)
         } else {
-            val results = simulations.mapValues { predictProbabilities(it.value, normalizedRule) }
-            // Ignore the one row in which this candidate was filling the banned slot.
-            val median = FloatArray(metadata.numHeroes) { id ->
-                val scores = results.mapNotNull { (replacement, row) ->
-                    if (id == replacement) null else row[id]
-                }.sorted()
-                (scores[(scores.size - 1) / 2] + scores[scores.size / 2]) / 2f
-            }
-            ranker.maskAndNormalizeProbs(median, tensors.candidateMask)
+            val ruleTensors = draft.withWarfareRuleId(metadata.warfareRuleId(normalizedRule))
+            ranker.maskAndNormalizeProbs(runInference(ruleTensors), draft.candidateMask)
         }
-        if (simulations.isNotEmpty() && fullWeight > 0.0) {
-            val fullProbs = predictProbabilities(tensors, normalizedRule)
-            for (index in probs.indices) {
-                probs[index] = ((1.0 - fullWeight) * probs[index] + fullWeight * fullProbs[index]).toFloat()
-            }
+        val full = predictDraft(tensors)
+        val target = input.plannedBan
+        val heroId = target?.let { metadata.heroToId[it] }
+        val slot = tensors.draftHeroIds.indices.firstOrNull {
+            tensors.draftSideIds[it] == metadata.enemySideId && tensors.draftHeroIds[it] == heroId
         }
+        val probs = if (slot != null && target != null && target in input.enemyPicks &&
+            input.enemyPicks.indexOf(target) != 2 && tensors.currentSideId == metadata.allySideId
+        ) {
+            // Keep pick order and candidate availability unchanged for the simulated draft.
+            val simulated = predictDraft(tensors.copy(
+                draftHeroIds = tensors.draftHeroIds.copyOf().apply { this[slot] = metadata.padHeroId },
+                draftRoleIds = tensors.draftRoleIds.copyOf().apply { this[slot] = 0 },
+                draftElementIds = tensors.draftElementIds.copyOf().apply { this[slot] = 0 },
+            ))
+            val mixed = FloatArray(full.size) { i ->
+                0.7f * full[i] + 0.3f * minOf(simulated[i], 10f * full[i])
+            }
+            ranker.maskAndNormalizeProbs(mixed, tensors.candidateMask)
+        } else full
 
         val unavailableHeroes = unavailableHeroesFromDraft(input)
         val ranked = ranker.rankAvailableRecommendations(
@@ -69,12 +74,6 @@ class TfliteRecommendEngine(
             topHeroes = ranked.topHeroes,
             modelScores = modelScores,
         )
-    }
-
-    private fun predictProbabilities(tensors: InferenceTensors, rule: String): FloatArray {
-        if (rule == InferenceArrayBuilder.WARFARE_RULE_ANY) return predictAnyRule(tensors)
-        val ruleTensors = tensors.withWarfareRuleId(metadata.warfareRuleId(rule))
-        return ranker.maskAndNormalizeProbs(runInference(ruleTensors), tensors.candidateMask)
     }
 
     private fun predictAnyRule(tensors: InferenceTensors): FloatArray {

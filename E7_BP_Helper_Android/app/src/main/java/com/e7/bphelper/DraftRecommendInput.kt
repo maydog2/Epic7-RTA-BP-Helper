@@ -9,14 +9,7 @@ data class DraftRecommendInput(
     val warfareRules: String = "ANY",
     val topK: Int = 10,
     val plannedBan: String? = null,
-) {
-    val planningOrder: Int?
-        get() = when {
-            firstPickTeam == "My Team" && userPicks.size in 3..4 && enemyPicks.size == 4 -> userPicks.size + 5
-            firstPickTeam == "Enemy Team" && userPicks.size == 4 && enemyPicks.size == 5 -> 10
-            else -> null
-        }
-}
+)
 
 data class RankedHero(
     val heroCode: String,

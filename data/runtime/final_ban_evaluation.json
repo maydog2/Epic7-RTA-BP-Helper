@@ -6,21 +6,21 @@
   "split_method": "played_at_or_match_id",
   "insufficient_data": false,
   "selected_hybrid_config": {
-    "prior_strength": 8.0,
-    "confidence_strength": 16.0,
+    "prior_strength": 10.0,
+    "confidence_strength": 20.0,
     "max_history_weight": 0.7
   },
   "metrics": {
     "evaluated_decisions": 1665,
     "formula": {
       "top1_accuracy": 0.3813813813813814,
-      "mrr": 0.6196696696696726,
-      "ndcg_at_4": 0.7153212735314456
+      "mrr": 0.6221721721721749,
+      "ndcg_at_4": 0.7172964555733968
     },
     "hybrid": {
-      "top1_accuracy": 0.5513513513513514,
-      "mrr": 0.7273273273273267,
-      "ndcg_at_4": 0.7960278363231681
+      "top1_accuracy": 0.5483483483483483,
+      "mrr": 0.7257757757757752,
+      "ndcg_at_4": 0.7948871513901314
     },
     "context_level_hits": {
       "actor_rule_bucket_hero": 6589,

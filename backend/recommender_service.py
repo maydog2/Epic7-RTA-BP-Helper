@@ -4,7 +4,6 @@ import logging
 import os
 import sys
 from collections import OrderedDict
-from collections.abc import Container
 from pathlib import Path
 
 
@@ -14,18 +13,10 @@ import numpy as np
 import tensorflow as tf
 from flask import Flask, abort, jsonify, request, send_from_directory
 
-from . import final_ban_recommender as bans
-from . import joint_ban_pick
 from .first_pick_recommender import is_first_pick_recommendation_turn, recommend_first_pick
-from .final_ban_recommender import planning_pick_order, recommend_final_bans_from_lists, suggest_planned_ban
+from .final_ban_recommender import meets_ban_preview_threshold, recommend_final_bans_from_lists
 from .preban_recommender import parse_first_pick_side, parse_top_k, recommend_prebans, resolve_preban_first_pick_side
-from .recommendation_reranker import (
-    PLANNED_BAN_FULL_WEIGHTS,
-    load_hero_appearance_stats,
-    load_planned_ban_scores,
-    rerank_candidates,
-    reset_cached_stats as reset_reranker_stats,
-)
+from .recommendation_reranker import rerank_candidates, reset_cached_stats as reset_reranker_stats
 from .runtime_diagnostics import (
     build_hero_debug_payload,
     build_runtime_debug_payload,
@@ -47,7 +38,11 @@ if str(WORKFLOW_DIR) not in sys.path:
     sys.path.insert(0, str(WORKFLOW_DIR))
 
 from transformer_draft_data import (  # noqa: E402
+    ALLY_SIDE_ID,
     DraftEncoders,
+    ENEMY_SIDE_ID,
+    PAD_HERO_ID,
+    PAD_META_ID,
     TRANSFORMER_ENCODERS_PATH,
     TRANSFORMER_TRAINING_REPORT_PATH_WARFARE,
     TRANSFORMER_WEIGHTS_PATH_WARFARE,
@@ -67,11 +62,10 @@ from transformer_draft_model import (
 )  # noqa: E402
 
 
-PLANNED_BAN_SIMULATIONS = 8
-MIN_REPLACEMENT_APPEARANCES = 500
-MAX_REPLACEMENTS_PER_ROLE = 2
 TRANSFORMER_MODEL_PATH = TRANSFORMER_WEIGHTS_PATH_WARFARE
 TRANSFORMER_VARIABLES_PATH = TRANSFORMER_ENCODERS_PATH
+PLANNED_BAN_SIMULATION_WEIGHT = 0.30
+PLANNED_BAN_SIMULATION_CAP = 10.0
 
 # CeciliaBot / legacy scraper codes that differ from hero_details.csv
 HERO_DETAIL_ALIASES = {
@@ -168,7 +162,6 @@ def maybe_rerank_transformer_recommendations(
     enemy_team_picks: list[str],
     unavailable_heroes: set[str],
     first_pick_team: str,
-    planned_ban: str | None = None,
 ) -> dict[str, object]:
     if not reranker_enabled() or not top_10_heroes or transformer_encoders is None:
         return {
@@ -188,16 +181,17 @@ def maybe_rerank_transformer_recommendations(
         hero: float(hero_probs[transformer_encoders.hero_to_id.get(hero, 1)])
         for hero in top_10_heroes
     }
+    # Stats are relative to the player making this pick, even on an opponent turn.
+    enemy_turn = arrays["current_side_id"][0] == ENEMY_SIDE_ID
     rerank_result = rerank_candidates(
         candidates=top_10_heroes,
         model_scores=model_scores,
-        ally_picks=user_team_picks,
-        enemy_picks=enemy_team_picks,
+        ally_picks=enemy_team_picks if enemy_turn else user_team_picks,
+        enemy_picks=user_team_picks if enemy_turn else enemy_team_picks,
         unavailable_heroes=unavailable_heroes,
         position_bucket=position_bucket,
         first_pick_team=first_pick_team,
         top_k=10,
-        planned_ban=planned_ban,
     )
     payload: dict[str, object] = {
         "top_10_heroes": rerank_result["top_10_heroes"],
@@ -434,10 +428,8 @@ def load_final_ban_valid_heroes() -> set[str]:
     return valid_heroes
 
 
-def normalize_picks(picks: list[str], roster: Container[str] | None = None) -> list[str]:
-    if roster is None:
-        roster = available_heroes
-    return [pick if pick in roster else "unknown" for pick in picks]
+def normalize_picks(picks: list[str]) -> list[str]:
+    return [pick if pick in available_heroes else "unknown" for pick in picks]
 
 
 def unavailable_heroes_from_draft(
@@ -467,7 +459,6 @@ def final_ban_recommendation(
     enemy_preban: list[str] | None,
     warfare_rules: str = WARFARE_RULE_ANY,
     top_k: int = 4,
-    planned_ban: str | None = None,
 ) -> dict[str, object]:
     return recommend_final_bans_from_lists(
         user_team_picks,
@@ -476,7 +467,6 @@ def final_ban_recommendation(
         ally_preban=ally_preban,
         enemy_preban=enemy_preban,
         valid_heroes=load_final_ban_valid_heroes(),
-        planned_ban=planned_ban,
         warfare_rules=warfare_rules,
         top_k=top_k,
     )
@@ -542,194 +532,57 @@ def rank_available_recommendations(
     return top_heroes, top_rates
 
 
-def _predict_transformer_batch(
+def predict_transformer_hero_probs(
     arrays: dict[str, np.ndarray],
+    *,
     warfare_rules: str,
-    inference_debug: dict[str, object] | None,
+    inference_debug: dict[str, object] | None = None,
 ) -> np.ndarray:
-    """Blend rules separately for each draft before aggregating simulations."""
-    normalized_rule = normalize_warfare_rules_param(warfare_rules)
-    any_rule = normalized_rule == WARFARE_RULE_ANY
-    rules = WARFARE_RULE_ORDER if any_rule else [normalized_rule]
-    if inference_debug is not None:
-        inference_debug.update(
-            normalized_rule=normalized_rule,
-            any_blending_used=any_rule,
-            concrete_rule_inference_calls=list(rules),
-        )
+    if transformer_model is None or transformer_encoders is None:
+        raise RuntimeError("Transformer recommender is not loaded")
 
-    masks = arrays["candidate_mask"]
-    by_rule = {}
-    for rule in rules:
-        rule_arrays = clone_inference_arrays_with_rule(arrays, transformer_encoders, rule)
-        raw = transformer_model(arrays_to_model_inputs(rule_arrays), training=False).numpy()
-        by_rule[rule] = np.stack([mask_and_normalize_probs(row, mask) for row, mask in zip(raw, masks)])
-    if not any_rule:
-        return by_rule[normalized_rule]
+    normalized_rule = normalize_warfare_rules_param(warfare_rules)
+    candidate_mask = arrays["candidate_mask"][0]
+    if inference_debug is not None:
+        inference_debug["normalized_warfare_rules"] = normalized_rule
+        inference_debug["any_blending_used"] = normalized_rule == WARFARE_RULE_ANY
+        inference_debug["concrete_rule_inference_calls"] = []
+
+    if normalized_rule != WARFARE_RULE_ANY:
+        if inference_debug is not None:
+            inference_debug["concrete_rule_inference_calls"].append(normalized_rule)
+        rule_arrays = clone_inference_arrays_with_rule(
+            arrays,
+            transformer_encoders,
+            normalized_rule,
+        )
+        probs = transformer_model.predict(arrays_to_model_inputs(rule_arrays), verbose=0)[0]
+        return mask_and_normalize_probs(probs, candidate_mask)
 
     priors = transformer_encoders.warfare_rule_priors or compute_warfare_rule_priors(
         {rule: 1 for rule in WARFARE_RULE_ORDER}
     )
     if inference_debug is not None:
         inference_debug["warfare_rule_priors"] = dict(priors)
-    return np.stack([
-        mask_and_normalize_probs(
-            blend_concrete_rule_probabilities({rule: values[i] for rule, values in by_rule.items()}, priors),
-            mask,
-        )
-        for i, mask in enumerate(masks)
-    ])
+    probs_by_rule: dict[str, np.ndarray] = {}
+    for rule in WARFARE_RULE_ORDER:
+        if inference_debug is not None:
+            inference_debug["concrete_rule_inference_calls"].append(rule)
+        rule_arrays = clone_inference_arrays_with_rule(arrays, transformer_encoders, rule)
+        raw_probs = transformer_model.predict(arrays_to_model_inputs(rule_arrays), verbose=0)[0]
+        probs_by_rule[rule] = mask_and_normalize_probs(raw_probs, candidate_mask)
+
+    blended = blend_concrete_rule_probabilities(probs_by_rule, priors)
+    return mask_and_normalize_probs(blended, candidate_mask)
 
 
-def eligible_replacements(arrays: dict[str, np.ndarray], encoders: DraftEncoders) -> list[str]:
-    stats = load_hero_appearance_stats()
-    return [
-        hero for hero, stat in stats.items()
-        if stat.appearance_count >= MIN_REPLACEMENT_APPEARANCES and hero in encoders.hero_to_id
-        and arrays["candidate_mask"][0, encoders.hero_id(hero)] > 0
-    ]
-
-
-def select_replacements(eligible: list[str], encoders: DraftEncoders, scores: dict[str, float]) -> list[int]:
-    stats = load_hero_appearance_stats()
-    # Unscored heroes only fill gaps, e.g. during a model or roster update.
-    ranked = sorted(eligible, key=lambda h: (scores.get(h, float("inf")), -stats[h].appearance_count, h))
-    counts: dict[int, int] = {}
-    selected = []
-    for hero in ranked:
-        hero_id = encoders.hero_id(hero)
-        role = int(encoders.hero_role_ids[hero_id])
-        if counts.get(role, 0) >= MAX_REPLACEMENTS_PER_ROLE:
-            continue
-        counts[role] = counts.get(role, 0) + 1
-        selected.append(hero_id)
-        if len(selected) == PLANNED_BAN_SIMULATIONS:
-            break
-    return selected
-
-
-def _planned_ban_batch(
-    arrays: dict[str, np.ndarray], encoders: DraftEncoders, slot: int, include_full: bool,
-) -> tuple[dict[str, np.ndarray], list[int]]:
-    scores = load_planned_ban_scores().get(int(arrays["current_order"][0]), {})
-    replacements = select_replacements(eligible_replacements(arrays, encoders), encoders, scores)
-    if len(replacements) < 2:
-        return arrays, []
-    return build_replacement_batch(arrays, encoders, slot, replacements, include_full), replacements
-
-
-def build_replacement_batch(
-    arrays: dict[str, np.ndarray], encoders: DraftEncoders, slot: int, replacements: list[int], include_full: bool,
-) -> dict[str, np.ndarray]:
-    # Keep the real exclusions in every row. Only the simulated rows also
-    # exclude their stand-in. The optional last row is the original draft.
-    n = len(replacements)
-    batch = {key: np.repeat(value, n + int(include_full), axis=0) for key, value in arrays.items()}
-    ids = np.asarray(replacements, dtype=np.int32)
-    batch["draft_hero_ids"][:n, slot] = ids
-    batch["draft_role_ids"][:n, slot] = encoders.role_ids_for_hero_ids(ids)
-    batch["draft_element_ids"][:n, slot] = encoders.element_ids_for_hero_ids(ids)
-    batch["candidate_mask"][np.arange(n), ids] = 0
-    return batch
-
-
-def predict_transformer_hero_probs(
-    arrays: dict[str, np.ndarray],
-    *,
-    warfare_rules: str,
-    inference_debug: dict[str, object] | None = None,
-    planned_ban: str | None = None,
+def blend_planned_ban_probs(
+    full: np.ndarray, simulated: np.ndarray, candidate_mask: np.ndarray
 ) -> np.ndarray:
-    if transformer_model is None or transformer_encoders is None:
-        raise RuntimeError("Transformer recommender is not loaded")
-
-    order = int(arrays["current_order"][0])
-    full_weight = PLANNED_BAN_FULL_WEIGHTS.get(order, 0.0)
-    batch, replacements = arrays, []
-    if planned_ban in transformer_encoders.hero_to_id and order in PLANNED_BAN_FULL_WEIGHTS:
-        slots = np.flatnonzero(arrays["draft_hero_ids"][0] == transformer_encoders.hero_id(planned_ban))
-        if len(slots) == 1:
-            batch, replacements = _planned_ban_batch(arrays, transformer_encoders, int(slots[0]), full_weight > 0)
-
-    probabilities = _predict_transformer_batch(batch, warfare_rules, inference_debug)
-    if not replacements:
-        return probabilities[0]
-
-    n = len(replacements)
-    if inference_debug is not None:
-        inference_debug["full_draft_weight"] = full_weight
-        inference_debug["simulation_count"] = n
-        inference_debug["simulation_heroes"] = [transformer_encoders.id_to_hero[i] for i in replacements]
-    median = _simulation_median(probabilities, replacements, arrays["candidate_mask"][0])
-    if full_weight:
-        return (1.0 - full_weight) * median + full_weight * probabilities[-1]
-    return median
-
-
-def _simulation_median(
-    probabilities: np.ndarray, replacements: list[int], candidate_mask: np.ndarray,
-) -> np.ndarray:
-    # A stand-in cannot be picked in its own simulation. That missing score
-    # is not a vote against it in the real draft.
-    simulated = probabilities[:len(replacements)].copy()
-    simulated[np.arange(len(replacements)), replacements] = np.nan
-    return mask_and_normalize_probs(np.nanmedian(simulated, axis=0), candidate_mask)
-
-
-def _joint_tenth_suggestion(
-    draft: dict, arrays: dict[str, np.ndarray], unavailable: set[str], debug: dict | None,
-) -> dict[str, str]:
-    allies, enemies = draft["user_picks"], draft["enemy_picks"]
-    if len(set(allies + enemies)) != 9 or "unknown" in allies + enemies:
-        return {}
-    base = recommend_final_bans_from_lists(
-        allies, enemies, draft["first_pick_team"], ally_preban=draft["ally_preban"],
-        enemy_preban=draft["enemy_preban"], warfare_rules=draft["warfare_rules"],
-    )
-    scores = {row["hero"]: bans._suggestion_score(row) for row in base["recommendations"]}
-    if len(scores) < 2:
-        return {}
-
-    # The real draft and exclusions are identical for all hypothetical bans.
-    # Run the simulations as one batch per rule, then take a separate median per target.
-    batches = []
-    enc = transformer_encoders
-    for hero in scores:
-        slots = np.flatnonzero(arrays["draft_hero_ids"][0] == enc.hero_id(hero))
-        if len(slots) != 1:
-            return {}
-        batch, replacements = _planned_ban_batch(arrays, enc, int(slots[0]), include_full=False)
-        if not replacements:
-            return {}
-        batches.append((hero, batch, replacements))
-
-    combined = {key: np.concatenate([batch[key] for _, batch, _ in batches]) for key in arrays}
-    predictions = _predict_transformer_batch(combined, draft["warfare_rules"], None)
-    options = {}
-    offset = 0
-    for hero, _, replacements in batches:
-        probs = _simulation_median(predictions[offset:offset + len(replacements)], replacements, arrays["candidate_mask"][0])
-        offset += len(replacements)
-        result = _rank_pick_payload(probs, arrays, allies, enemies, unavailable, draft["first_pick_team"], hero)
-        options[hero] = {h: float(probs[enc.hero_id(h)]) for h in result["top_10_heroes"]}
-        # Same key and payload as a manual plan, never overwrite the unplanned draft.
-        store_cached_recommendation(recommendation_cache_key(**draft, planned_ban=hero), result)
-
-    plans = joint_ban_pick.evaluate_plans(allies, enemies, draft["warfare_rules"], scores, options)
-    if debug is not None:
-        debug["joint_simulation_count"] = offset
-        debug["joint_plans"] = [
-            dict(ban=p.ban, base=p.base, recovery=p.recovery, score=p.score,
-                 pick=p.best_pick.hero, against=p.best_pick.against)
-            for p in plans
-        ]
-    winner = joint_ban_pick.suggested_plan(plans)
-    if winner is None:
-        return {}
-    suggestion = {"suggested_ban": winner.ban, "suggested_pick": winner.best_pick.hero}
-    if winner.best_pick.against:
-        suggestion["suggested_against"] = winner.best_pick.against
-    return suggestion
+    # Cap each simulated probability before blending, then normalize only once.
+    capped = np.minimum(simulated, PLANNED_BAN_SIMULATION_CAP * full)
+    weight = PLANNED_BAN_SIMULATION_WEIGHT
+    return mask_and_normalize_probs((1.0 - weight) * full + weight * capped, candidate_mask)
 
 
 def predict_next_hero_transformer(
@@ -740,9 +593,12 @@ def predict_next_hero_transformer(
     ally_preban: list[str] | None = None,
     enemy_preban: list[str] | None = None,
     warfare_rules: str = WARFARE_RULE_ANY,
-    inference_debug: dict[str, object] | None = None,
     planned_ban: str | None = None,
+    inference_debug: dict[str, object] | None = None,
 ):
+    if transformer_model is None or transformer_encoders is None:
+        raise RuntimeError("Transformer recommender is not loaded")
+
     if len(user_team_picks) >= 5 and len(enemy_team_picks) >= 5:
         return final_ban_recommendation(
             user_team_picks=list(user_team_picks),
@@ -752,11 +608,7 @@ def predict_next_hero_transformer(
             enemy_preban=enemy_preban,
             warfare_rules=warfare_rules,
             top_k=4,
-            planned_ban=planned_ban,
         )
-
-    if transformer_model is None or transformer_encoders is None:
-        raise RuntimeError("Transformer recommender is not loaded")
 
     user_team_picks = normalize_picks(user_team_picks)
     enemy_team_picks = normalize_picks(enemy_team_picks)
@@ -779,7 +631,8 @@ def predict_next_hero_transformer(
             unavailable_heroes=unavailable_heroes,
         )
 
-    draft = dict(
+    arrays = build_inference_arrays(
+        transformer_encoders,
         user_picks=user_team_picks,
         enemy_picks=enemy_team_picks,
         first_pick_team=first_pick_team,
@@ -787,35 +640,51 @@ def predict_next_hero_transformer(
         enemy_preban=enemy_preban,
         warfare_rules=warfare_rules,
     )
-    arrays = build_inference_arrays(transformer_encoders, **draft)
+    # Score the preview against the real draft before simulating a removal.
+    preview_hero = None
+    expected_counts = (4, 4) if first_pick_team == "My Team" else (4, 5)
+    if (len(user_team_picks), len(enemy_team_picks)) == expected_counts:
+        preview = final_ban_recommendation(
+            user_team_picks=user_team_picks,
+            enemy_team_picks=enemy_team_picks,
+            first_pick_team=first_pick_team,
+            ally_preban=ally_preban,
+            enemy_preban=enemy_preban,
+            warfare_rules=warfare_rules,
+        )
+        if meets_ban_preview_threshold(first_pick_team, preview["top_10_rates"]):
+            preview_hero = preview["top_10_heroes"][0]
+
     hero_probs = predict_transformer_hero_probs(
         arrays,
         warfare_rules=warfare_rules,
         inference_debug=inference_debug,
-        planned_ban=planned_ban if planned_ban in enemy_team_picks else None,
     )
+    target = preview_hero if planned_ban == "auto" else planned_ban
+    if (
+        arrays["current_side_id"][0] == ALLY_SIDE_ID
+        and target in available_heroes
+        and target in enemy_team_picks
+        and enemy_team_picks.index(target) != 2
+    ):
+        # Keep the real pick order and candidate mask in both predictions.
+        slot = (arrays["draft_side_ids"] == ENEMY_SIDE_ID) & (
+            arrays["draft_hero_ids"] == transformer_encoders.hero_id(target)
+        )
+        simulated = {
+            **arrays,
+            "draft_hero_ids": np.where(slot, PAD_HERO_ID, arrays["draft_hero_ids"]),
+            "draft_role_ids": np.where(slot, PAD_META_ID, arrays["draft_role_ids"]),
+            "draft_element_ids": np.where(slot, PAD_META_ID, arrays["draft_element_ids"]),
+        }
+        simulated_probs = predict_transformer_hero_probs(simulated, warfare_rules=warfare_rules)
+        # Blend the full distributions before selecting candidates and reranking once.
+        hero_probs = blend_planned_ban_probs(hero_probs, simulated_probs, arrays["candidate_mask"][0])
+        if inference_debug is not None:
+            inference_debug["planned_ban_simulation_weight"] = PLANNED_BAN_SIMULATION_WEIGHT
+            inference_debug["planned_ban_simulation_cap"] = PLANNED_BAN_SIMULATION_CAP
+        enemy_team_picks = [code for code in enemy_team_picks if code != target]
 
-    pick_payload = _rank_pick_payload(
-        hero_probs, arrays, user_team_picks, enemy_team_picks, unavailable_heroes, first_pick_team, planned_ban,
-    )
-    if not planned_ban:
-        if planning_pick_order(first_pick_team, len(user_team_picks), len(enemy_team_picks)) == 10:
-            pick_payload.update(_joint_tenth_suggestion(draft, arrays, unavailable_heroes, inference_debug))
-        else:
-            suggestion = suggest_planned_ban(
-                user_team_picks, enemy_team_picks, first_pick_team,
-                ally_preban=ally_preban, enemy_preban=enemy_preban, warfare_rules=warfare_rules,
-            )
-            if suggestion:
-                pick_payload["suggested_ban"] = suggestion
-    return pick_payload
-
-
-def _rank_pick_payload(
-    hero_probs: np.ndarray, arrays: dict[str, np.ndarray],
-    user_team_picks: list[str], enemy_team_picks: list[str], unavailable_heroes: set[str],
-    first_pick_team: str, planned_ban: str | None,
-) -> dict[str, object]:
     candidate_mask = arrays["candidate_mask"][0]
     top_10_heroes, top_10_rates = rank_available_recommendations(
         hero_probs,
@@ -834,7 +703,6 @@ def _rank_pick_payload(
         enemy_team_picks=enemy_team_picks,
         unavailable_heroes=unavailable_heroes,
         first_pick_team=first_pick_team,
-        planned_ban=planned_ban,
     )
     top_10_heroes = reranked["top_10_heroes"]
     top_10_rates = reranked["top_10_rates"]
@@ -844,11 +712,11 @@ def _rank_pick_payload(
         "top_10_rates": top_10_rates,
         "phase": "pick",
     }
+    if preview_hero:
+        pick_payload["ban_preview_hero"] = preview_hero
     if reranker_enabled():
         pick_payload["reranker_enabled"] = reranked.get("reranker_enabled", True)
         pick_payload["reranker_applied"] = reranked.get("reranker_applied", False)
-    if planned_ban:
-        pick_payload["planned_ban"] = planned_ban
     if debug_recommendations_enabled() and "debug_recommendations" in reranked:
         pick_payload["debug_recommendations"] = reranked["debug_recommendations"]
     return pick_payload
@@ -862,8 +730,8 @@ def predict_next_hero(
     ally_preban: list[str] | None = None,
     enemy_preban: list[str] | None = None,
     warfare_rules: str = WARFARE_RULE_ANY,
-    inference_debug: dict[str, object] | None = None,
     planned_ban: str | None = None,
+    inference_debug: dict[str, object] | None = None,
 ):
     return predict_next_hero_transformer(
         enemy_team_picks,
@@ -872,15 +740,15 @@ def predict_next_hero(
         ally_preban=ally_preban,
         enemy_preban=enemy_preban,
         warfare_rules=warfare_rules,
-        inference_debug=inference_debug,
         planned_ban=planned_ban,
+        inference_debug=inference_debug,
     )
 
 
 @app.get("/api/heroes")
 def heroes():
     try:
-        return jsonify({"heroes": load_hero_options(), "supports_planned_ban": True}), 200
+        return jsonify({"heroes": load_hero_options()}), 200
     except Exception as e:
         logging.exception("Error loading heroes")
         return jsonify({"message": f"Error: {str(e)}"}), 500
@@ -924,25 +792,6 @@ def init_recommender():
         return jsonify({"message": f"Error: {str(e)}"}), 500
 
 
-def resolve_planned_ban(
-    target: str | None,
-    user_picks: list[str],
-    enemy_picks: list[str],
-    first_pick_team: str,
-    prebans: list[str],
-) -> str | None:
-    if not target or target in user_picks or target in prebans or enemy_picks.count(target) != 1:
-        return None
-    counts = (len(user_picks), len(enemy_picks))
-    ally_first = first_pick_team == "My Team"
-    if counts != (5, 5) and planning_pick_order(first_pick_team, *counts) is None:
-        return None
-    slot = enemy_picks.index(target)
-    if slot == 2 or (ally_first and slot == 4):
-        return None
-    return target if target in load_final_ban_valid_heroes() else None
-
-
 @app.get("/api/recommend")
 @app.get("/recommend")
 def recommend_characters():
@@ -952,6 +801,7 @@ def recommend_characters():
         user_picks = parse_picks(request.args.get("user_picks"))
         ally_preban = parse_picks(request.args.get("ally_preban"))
         enemy_preban = parse_picks(request.args.get("enemy_preban"))
+        planned_ban = request.args.get("planned_ban") or None
         first_pick_team = request.args.get("first_pick_team", "My Team")
         raw_warfare_rules = request.args.get("warfare_rules")
 
@@ -963,24 +813,19 @@ def recommend_characters():
         except ValueError as exc:
             return jsonify({"message": str(exc)}), 400
 
-        planned_ban = resolve_planned_ban(
-            request.args.get("planned_ban"), user_picks, enemy_picks, first_pick_team, ally_preban + enemy_preban
-        )
-        # Final bans use the full roster, including heroes outside the model vocabulary.
-        roster = load_final_ban_valid_heroes() if len(user_picks) == len(enemy_picks) == 5 else available_heroes
-        normalized_user_picks = normalize_picks(user_picks, roster)
-        normalized_enemy_picks = normalize_picks(enemy_picks, roster)
-        normalized_ally_preban = normalize_picks(ally_preban, roster)
-        normalized_enemy_preban = normalize_picks(enemy_preban, roster)
+        normalized_user_picks = normalize_picks(user_picks)
+        normalized_enemy_picks = normalize_picks(enemy_picks)
+        normalized_ally_preban = normalize_picks(ally_preban)
+        normalized_enemy_preban = normalize_picks(enemy_preban)
 
         cache_key = recommendation_cache_key(
-            planned_ban=planned_ban,
             user_picks=normalized_user_picks,
             enemy_picks=normalized_enemy_picks,
             ally_preban=normalized_ally_preban,
             enemy_preban=normalized_enemy_preban,
             first_pick_team=first_pick_team,
             warfare_rules=warfare_rules,
+            planned_ban=planned_ban,
         )
         cached_payload = get_cached_recommendation(cache_key)
         from_cache = cached_payload is not None
@@ -997,8 +842,8 @@ def recommend_characters():
                     ally_preban=normalized_ally_preban,
                     enemy_preban=normalized_enemy_preban,
                     warfare_rules=warfare_rules,
-                    inference_debug=inference_debug,
                     planned_ban=planned_ban,
+                    inference_debug=inference_debug,
                 )
             )
             store_cached_recommendation(cache_key, payload)

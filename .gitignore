@@ -99,6 +99,5 @@ workflow_scripts/*
 !workflow_scripts/get_rec_transformer_model.py
 !workflow_scripts/evaluate_draft_models.py
 !workflow_scripts/generate_response_stats.py
-!workflow_scripts/generate_planned_ban_stats.py
 !workflow_scripts/generate_synergy_stats.py
 !workflow_scripts/tf_requirements.txt

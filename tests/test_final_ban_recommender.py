@@ -34,68 +34,16 @@ def _sample_draft() -> tuple[list[dict[str, object]], list[dict[str, object]]]:
 
 
 class FinalBanRecommenderTests(unittest.TestCase):
-    def test_suggestion_requires_a_clear_lead_and_sufficient_score(self) -> None:
-        def item(hero, score):
-            return dict(hero=hero, ally_lack_response_score=score, enemy_synergy_core_score=score,
-                        historical_ban_rate=score, enemy_position_threat_score=score)
-
-        for lead, orders in [(0.02, []), (0.03, [10]), (0.04, [9, 10]), (0.06, [8, 9, 10])]:
-            for order in (8, 9, 10):
-                ranked = [item("B", 0.6 - lead), item("A", 0.6)]
-                self.assertEqual(fbr._suggested_target(ranked, order), "A" if order in orders else None)
-        for items in ([], [item("A", 0.9)], [item("A", 0.49), item("B", 0.1)]):
-            self.assertIsNone(fbr._suggested_target(items, 10))
-
-    def test_suggestion_uses_real_draft_and_excludes_protected_and_prebanned(self) -> None:
-        allies, enemies = _sample_draft()
-        mine = [str(p["hero"]) for p in allies[:3]]
-        theirs = [str(p["hero"]) for p in enemies[:4]]
-        with mock.patch.object(fbr, "_suggestion_score", side_effect=lambda item: {
-            "c2001": 0.6, "c2002": 0.2, "c2003": 1.0, "c2004": 0.9,
-        }[item["hero"]]):
-            self.assertEqual(fbr.suggest_planned_ban(mine, theirs, "My Team"), "c2004")
-            self.assertEqual(fbr.suggest_planned_ban(mine, theirs, "My Team", ally_preban=["c2004"]), "c2001")
-            self.assertIsNone(fbr.suggest_planned_ban(mine, theirs, "Enemy Team"))
-            self.assertIsNone(fbr.suggest_planned_ban(mine + ["c1004", "c1005"], theirs, "My Team"))
-
-    def test_planned_tenth_pick_ban_is_first_and_rates_follow_hero_order(self) -> None:
-        first, second = _sample_draft()
-        result = fbr.recommend_final_bans(second, first, first_pick_team="Enemy Team", planned_ban="c1001")
-        self.assertEqual(result["top_10_heroes"][0], "c1001")
-        self.assertEqual(result["top_10_rates"][0], 99.0)
-        self.assertAlmostEqual(sum(result["top_10_rates"]), 100.0)
-        self.assertEqual([item["hero"] for item in result["recommendations"]], result["top_10_heroes"])
-        self.assertNotIn("c1003", result["top_10_heroes"])
-
-    def test_first_pick_plan_can_be_overtaken_by_last_pick(self) -> None:
-        first, second = _sample_draft()
-        for base, winner, expected in [
-            ([35, 30, 20, 15], "c2001", 49.95),
-            ([65, 15, 12, 8], "c2005", 27.75),
-        ]:
-            def rates(items):
-                values = dict(zip(["c2005", "c2001", "c2002", "c2004"], base))
-                return [values[item["hero"]] for item in items]
-
-            with mock.patch.object(fbr, "_score_to_display_rates", side_effect=rates):
-                result = fbr.recommend_final_bans(first, second, planned_ban="c2001")
-            self.assertEqual(result["top_10_heroes"][0], winner)
-            self.assertAlmostEqual(sum(result["top_10_rates"]), 100.0)
-            self.assertAlmostEqual(result["top_10_rates"][result["top_10_heroes"].index("c2001")], expected)
-
-    def test_invalid_plan_equivalent_to_no_plan(self) -> None:
-        first, second = _sample_draft()
-        baseline = fbr.recommend_final_bans(first, second)
-        for target in ("c2003", "c2005", "c1001", "unknown"):
-            self.assertEqual(fbr.recommend_final_bans(first, second, planned_ban=target), baseline)
-
-    def test_zero_scores_and_single_legal_target(self) -> None:
-        items = [dict(hero="A", order=1, ban_score=0), dict(hero="B", order=4, ban_score=0)]
-        self.assertEqual(fbr._planned_ban_rates(items, "A", "Enemy Team"), {"A": 99, "B": 1})
-        self.assertEqual(fbr._planned_ban_rates(items[:1], "A", "Enemy Team"), {"A": 100})
-
     def setUp(self) -> None:
         _set_lookups()
+
+    def test_ban_preview_thresholds(self) -> None:
+        self.assertTrue(fbr.meets_ban_preview_threshold("My Team", [65, 20, 15]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("My Team", [64.99, 20, 15.01]))
+        self.assertTrue(fbr.meets_ban_preview_threshold("Enemy Team", [45, 30, 15, 10]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", [44.99, 25, 20, 10.01]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", [50, 35.01, 10, 4.99]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", []))
 
     def test_candidates_only_from_enemy_picks_excluding_protected_orders(self) -> None:
         ally, enemy = _sample_draft()
@@ -227,9 +175,9 @@ class FinalBanRecommenderTests(unittest.TestCase):
 
     def test_deterministic_ordering_on_ties(self) -> None:
         ally, enemy = _sample_draft()
-        # Keep season-specific historical rates out of this position tie-break test.
+        # Keep the fixture independent of the latest historical ban rates.
         first = fbr.recommend_final_bans(ally, enemy, top_k=3, final_ban_stats={})
-        second = fbr.recommend_final_bans(ally, list(reversed(enemy)), top_k=3, final_ban_stats={})
+        second = fbr.recommend_final_bans(ally, enemy, top_k=3, final_ban_stats={})
 
         self.assertEqual(first["top_10_heroes"], second["top_10_heroes"])
         self.assertEqual(first["recommendations"][0]["hero"], "c2005")

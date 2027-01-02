@@ -181,6 +181,10 @@ def main() -> None:
             f"Wrote {summary['synergy_row_count']} synergy rows to {summary['synergy_stats_path']}"
         )
         print(
+            f"Wrote {summary['position_synergy_row_count']} pick synergy rows to "
+            f"{summary['position_synergy_stats_path']}"
+        )
+        print(
             f"Wrote {summary['response_row_count']} response rows to {summary['response_stats_path']}"
         )
         print(

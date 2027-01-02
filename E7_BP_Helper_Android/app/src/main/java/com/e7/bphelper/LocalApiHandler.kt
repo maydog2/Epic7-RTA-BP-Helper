@@ -121,9 +121,7 @@ class LocalApiHandler(context: Context) {
 
     private fun loadHeroesJson(): String {
         return appContext.assets.open("data/hero_details.json").use { stream ->
-            JSONObject(stream.readBytes().toString(Charsets.UTF_8))
-                .put("supports_planned_ban", true)
-                .toString()
+            stream.readBytes().toString(Charsets.UTF_8)
         }
     }
 

@@ -28,8 +28,8 @@ MIN_RUNTIME_PKL_BYTES = 100
 
 RERANKER_CSV_NAMES = (
     "hero_synergy_stats.csv",
+    "hero_synergy_by_position.csv",
     "hero_counter_or_response_stats.csv",
-    "planned_ban_interference.csv",
     "enemy_opening_response_stats.csv",
 )
 

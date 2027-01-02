@@ -632,7 +632,7 @@ def clone_inference_arrays_with_rule(
 ) -> dict[str, np.ndarray]:
     cloned = {key: value.copy() for key, value in base_arrays.items()}
     rule_id = encoders.warfare_rule_id_for_name(warfare_rule)
-    cloned["warfare_rule_id"].fill(rule_id)
+    cloned["warfare_rule_id"] = np.array([rule_id], dtype=np.int32)
     return cloned
 
 

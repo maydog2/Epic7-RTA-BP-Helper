@@ -5,6 +5,10 @@
   .hero-picker-panel {
     --hero-picker-cols: 3;
     --hero-picker-gap: 16px;
+    --filter-tag-btn: 36px;
+    --filter-tag-gap: 6px;
+    --filter-tag-pad-inline: 5px;
+    --filter-tag-icon: 22px;
     --hero-inner-width: calc(
       var(--hero-picker-cols) * var(--picker-cell) + (var(--hero-picker-cols) - 1) * var(--hero-picker-gap)
     );
@@ -124,128 +128,86 @@
     border-radius: 18px;
   }
 
-  .control-panel {
-    --mobile-settings-max-width: 540px;
-    --mobile-settings-inner-width: min(var(--mobile-settings-max-width), 100%);
-    --mobile-settings-col-width: calc(
-      (var(--mobile-settings-inner-width) - var(--mobile-setting-column-gap)) / 2
-    );
-    --mobile-menu-control-width: 92px;
-    --mobile-setting-label-font: 15px;
-    --mobile-menu-font: 14px;
-    --mobile-setting-gap: 10px;
-    --mobile-setting-column-gap: clamp(10px, calc(12vw - 28px), 88px);
-    display: grid;
-    grid-template-columns:
-      minmax(0, 1fr)
-      minmax(0, var(--mobile-settings-col-width))
-      minmax(var(--mobile-setting-column-gap), var(--mobile-setting-column-gap))
-      minmax(0, var(--mobile-settings-col-width))
-      minmax(0, 1fr);
-    row-gap: 10px;
-    column-gap: 0;
-    width: 100%;
-    box-sizing: border-box;
-    grid-column: 1 / -1;
+  .draft-grid > .control-panel {
+    grid-template-columns: auto 1fr auto;
+    padding: 10px 14px;
+    gap: 8px;
+    --mobile-menu-font: 0.85rem;
+  }
+
+  .turn-status {
+    grid-column: 1 / 3;
+    gap: 5px;
+    font-size: 1rem;
+  }
+
+  .turn-number { font-size: 0.8rem; }
+  .turn-number::before { margin-right: 5px; }
+
+  .settings {
+    grid-column: 3;
     grid-row: 1;
+    justify-self: end;
   }
 
-  :lang(en) .control-panel {
-    --mobile-setting-label-font: 14px;
-    --mobile-menu-font: 13px;
-  }
-
-  .settings-heading {
-    display: contents;
-  }
-
-  .settings-heading .panel-title {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-
-  .language-controls > button {
-    display: none;
-  }
-
-  .language-controls {
-    grid-column: 2;
-    grid-row: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--mobile-setting-gap);
-    min-width: 0;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .language-label,
-  .first-pick-menu-mobile > span:first-child,
-  .preban-toggle-label {
-    font-size: var(--mobile-setting-label-font);
-    font-weight: 700;
-    line-height: 1.2;
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .language-label,
-  .preban-toggle-label {
-    white-space: normal;
-  }
-
-  .language-menu-mobile {
-    position: relative;
-    display: block;
-    min-width: 0;
+  .settings summary {
+    height: 34px;
+    font-size: 0.82rem;
+    padding: 0 8px;
+    gap: 5px;
   }
 
   .first-pick-controls {
-    display: contents;
-  }
-
-  .first-pick-controls > button:nth-of-type(1) {
-    display: none;
-  }
-
-  .first-pick-controls > button:nth-of-type(2) {
-    display: none;
-  }
-
-  .first-pick-menu-mobile {
-    grid-column: 4;
     grid-row: 2;
+    grid-column: 1;
+  }
+
+  .first-pick-controls > button { display: none; }
+
+  .first-pick-menu-mobile,
+  .warfare-rule-section {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--mobile-setting-gap);
+    gap: 6px;
     color: var(--text-muted);
-    font-weight: 700;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
+    font-weight: 600;
+    font-size: 0.82rem;
   }
 
-  .first-pick-menu-control {
+  .first-pick-menu-control,
+  .warfare-rule-mobile {
     position: relative;
-    width: var(--mobile-menu-control-width);
-    min-width: var(--mobile-menu-control-width);
+    display: block;
   }
+
+  .warfare-rule-section {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    justify-content: flex-end;
+  }
+
+  .warfare-rule-label-row { gap: 4px; }
+  .warfare-rule-label { display: none; }
+  .warfare-rule-short { display: inline; }
+  .warfare-rule-label-row .help-tooltip-content {
+    left: auto;
+    right: -65px;
+    transform: none;
+  }
+  .warfare-rule-controls { display: none; }
 
   .compact-menu-button {
-    width: var(--mobile-menu-control-width);
-    min-width: var(--mobile-menu-control-width);
-    height: 28px;
-    min-height: 28px;
-    box-sizing: border-box;
-    align-items: center;
+    min-width: 74px;
+    height: 34px;
     border-radius: 10px;
     padding: 0 8px;
     gap: 6px;
     font-size: var(--mobile-menu-font);
     line-height: 1;
   }
+
+  :lang(en) .warfare-rule-mobile { min-width: 108px; }
+  :lang(en) .first-pick-menu-control { min-width: 86px; }
 
   .compact-menu-button span:first-child {
     display: inline-flex;
@@ -285,119 +247,6 @@
     line-height: 1;
   }
 
-  .preban-settings {
-    display: contents;
-  }
-
-  .preban-toggle-row {
-    grid-column: 2;
-    grid-row: 3;
-    min-width: 0;
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .desktop-preban-toggle {
-    display: none;
-  }
-
-  .mobile-preban-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--mobile-setting-gap);
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .mobile-preban-toggle .preban-toggle-label {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .mobile-preban-toggle .ios-switch {
-    flex-shrink: 0;
-  }
-
-  .ios-switch {
-    width: 46px;
-    min-width: 46px;
-    max-width: 46px;
-    height: 28px;
-  }
-
-  .ios-switch-thumb {
-    width: 24px;
-    height: 24px;
-  }
-
-  .preban-memory-options {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-    grid-column: 2 / 5;
-    grid-row: 4;
-  }
-
-  .preban-memory-options button {
-    font-size: 14px;
-    line-height: 1.2;
-    white-space: normal;
-    min-height: 44px;
-  }
-
-  :lang(en) .preban-memory-options button {
-    font-size: 12px;
-  }
-
-  .preban-memory-options.is-hidden {
-    display: none;
-  }
-
-  .warfare-rule-section {
-    grid-column: 4;
-    grid-row: 3;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--mobile-setting-gap);
-    margin-top: 0;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  .warfare-rule-label-row {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: calc(100% - var(--mobile-menu-control-width) - var(--mobile-setting-gap));
-  }
-
-  .warfare-rule-label-row .warfare-rule-label {
-    flex: 0 1 auto;
-    font-size: var(--mobile-setting-label-font);
-    font-weight: 700;
-    line-height: 1.2;
-    white-space: normal;
-  }
-
-  .warfare-rule-label-row .help-tooltip {
-    flex-shrink: 0;
-  }
-
-  .warfare-rule-mobile {
-    display: block;
-    width: var(--mobile-menu-control-width);
-    min-width: var(--mobile-menu-control-width);
-    flex-shrink: 0;
-  }
-
-  .warfare-rule-controls {
-    display: none;
-  }
 
   .picker-columns {
     display: contents;
@@ -424,19 +273,20 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px;
+    gap: 6px;
   }
 
   .draft-heading-start {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     min-width: 0;
   }
 
   .draft-heading-start .panel-title {
     margin: 0;
-    font-size: 1.15rem;
+    font-size: 1rem;
+    white-space: nowrap;
   }
 
   .draft-panel .preban-section > span,
@@ -446,17 +296,12 @@
   }
 
   .draft-panel .section-label {
-    margin-top: 50px;
+    margin-top: 20px;
   }
 
-  .ban-plan {
+  .draft-panel .pick-heading {
     width: 100%;
-    padding: 6px;
-    gap: 4px;
-  }
-
-  .ban-plan > .material-symbols-outlined {
-    display: none;
+    flex-wrap: wrap;
   }
 
   .draft-heading .panel-link-button {
@@ -729,14 +574,6 @@
     overscroll-behavior: contain;
     touch-action: manipulation;
     padding-bottom: 8px;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .ai-recommend-list::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
   }
 
   .ai-recommend-card {
@@ -744,6 +581,7 @@
     min-width: 0;
     min-height: var(--ai-mobile-recommend-row-height);
     grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
     justify-items: center;
     align-content: start;
     text-align: center;
@@ -812,51 +650,35 @@
     --ai-list-avatar-font: 0.78rem;
   }
 
-  .first-pick-controls > button:not(.ios-switch),
   .panel-link-button:not(.draft-reset-button):not(.draft-undo-button) {
     padding: 10px 12px;
     font-size: 0.88rem;
   }
 
   .draft-heading .panel-link-button {
+    --draft-action-btn-size: 36px;
     padding: 0;
+  }
+
+  .team-column,
+  .preban-column { padding-inline: 2px; }
+
+  .filter-menu-mobile {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .filter-menu-mobile .compact-menu-button {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 6px;
   }
 }
 
 @media (max-width: 380px) {
-  .control-panel {
-    --mobile-setting-column-gap: 10px;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .language-controls {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .first-pick-menu-mobile {
-    grid-column: 1;
-    grid-row: 3;
-  }
-
-  .preban-toggle-row {
-    grid-column: 1;
-    grid-row: 4;
-  }
-
-  .warfare-rule-section {
-    grid-column: 1;
-    grid-row: 5;
-  }
-
-  .preban-memory-options {
-    grid-column: 1;
-    grid-row: 6;
-  }
-
-  .warfare-rule-label-row {
-    max-width: none;
-  }
+  .draft-grid > .control-panel { padding-inline: 9px; }
+  .first-pick-menu-mobile,
+  .warfare-rule-section { gap: 4px; }
 
   .draft-panel {
     --draft-col-w: 58px;
@@ -869,10 +691,18 @@
     --picker-cell: 66px;
   }
 
-  .warfare-rule-controls button {
-    font-size: 0.68rem;
-    padding: 7px 1px;
-  }
+  .draft-heading .panel-link-button { --draft-action-btn-size: 32px; }
+  .draft-heading-start .panel-title { font-size: 0.875rem; }
+  .draft-panel { padding-inline: 6px; }
+  .hero-picker-panel { padding-inline: 9px; }
+  .ai-recommend-panel { padding-inline: 9px; }
+  .ai-recommend-pct { font-size: 0.8rem; }
+}
+
+@media (max-width: 355px) {
+  .first-pick-menu-mobile > span:lang(en) { display: none; }
+  .turn-status .material-symbols-outlined { display: none; }
+  .turn-status { font-size: 0.9rem; }
 }
 
 @media (min-width: 721px) {

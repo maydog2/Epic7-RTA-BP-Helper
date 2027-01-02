@@ -18,96 +18,6 @@ class FinalBanRecommender(
         responseLookup.values.map { it.enemyHero }.toSet()
     }
 
-    fun suggestPlannedBan(input: DraftRecommendInput): String? {
-        val minLead = when (input.planningOrder) {
-            8 -> 0.06
-            9 -> 0.04
-            else -> return null
-        }
-        val ranked = baseSuggestions(input)
-        if (ranked.size < 2) return null
-        val (hero, best) = ranked.first()
-        return hero.takeIf { best >= 0.50 && best - ranked[1].second + 1e-9 >= minLead }
-    }
-
-    private fun baseSuggestions(input: DraftRecommendInput): List<Pair<String, Double>> {
-        if (input.enemyPicks.distinct().size != input.enemyPicks.size) return emptyList()
-        val first = input.firstPickTeam
-        val allies = DraftPositionUtils.deriveOrderedPicks(input.userPicks, first, "ally")
-        val enemies = DraftPositionUtils.deriveOrderedPicks(input.enemyPicks, first, "enemy")
-        val (candidates, _) = buildBanCandidates(allies, enemies, first, input.allyPreban, input.enemyPreban)
-        if (candidates.size < 2) return emptyList()
-        val context = enemies.filter { isValidHero(it.hero) }
-        return candidates.map { pick ->
-            val (lack, _) = allyLackResponseScore(
-                pick.hero, allies, pick.positionBucket, discountSoleCounter = true,
-            )
-            val history = lookupHistoricalBanRate(
-                actorPickOrder = if (first == "My Team") "first" else "second",
-                warfareRules = input.warfareRules,
-                positionBucket = pick.positionBucket,
-                hero = pick.hero,
-            )
-            val score = 0.40 * round6(lack) +
-                0.25 * round6(enemySynergyCoreScore(pick.hero, context)) +
-                0.20 * round6(history.historicalScore) +
-                0.15 * enemyPositionThreatScore(pick.order)
-            pick.hero to score
-        }.sortedByDescending { it.second }
-    }
-
-    data class JointSuggestion(val ban: String, val pick: String, val against: String?, val score: Double)
-    private data class FollowUp(val hero: String, val against: String?, val score: Double)
-    private fun strength(value: Double) = value / (value + 0.10)
-
-    fun suggestTenthPick(
-        input: DraftRecommendInput,
-        plans: Map<String, Map<String, Double>>,
-        reranker: RecommendationReranker,
-    ): JointSuggestion? {
-        if (input.planningOrder != 10 || (input.userPicks + input.enemyPicks).distinct().size != 9) return null
-        val base = baseSuggestions(input)
-        if (base.size < 2) return null
-        val allies = DraftPositionUtils.deriveOrderedPicks(input.userPicks, input.firstPickTeam, "ally")
-        val enemies = DraftPositionUtils.deriveOrderedPicks(input.enemyPicks, input.firstPickTeam, "enemy")
-        val coverage = enemies.associate { enemy ->
-            val (_, raw) = allyLackResponseScore(enemy.hero, allies, enemy.positionBucket)
-            enemy.hero to strength(raw)
-        }
-        val gaps = enemies.associate { enemy ->
-            val (_, effective) = allyLackResponseScore(enemy.hero, allies, enemy.positionBucket, true)
-            enemy.hero to if (enemy.hero in responseEvidence) 1.0 - strength(effective) else 0.5
-        }
-        val ranked = base.map { (ban, baseScore) ->
-            val candidates = plans[ban] ?: return null
-            val total = candidates.values.sum()
-            if (total <= 0 || candidates.size < 3) return null
-            val backup = (coverage - ban).values.average()
-            val remaining = gaps - ban
-            val options = candidates.map { (hero, probability) ->
-                var impact = 0.0
-                var against: String? = null
-                for ((enemy, gap) in remaining) {
-                    val entry = responseLookup[Triple("10", hero, enemy)] ?: continue
-                    if (entry.score * gap > impact) {
-                        impact = entry.score * gap
-                        against = enemy.takeIf { entry.responseCount >= 10 && entry.score >= 0.10 }
-                    }
-                }
-                val history = lookupHistoricalBanRate("first", input.warfareRules, "10", hero)
-                val risk = if (history.eligibleCount > 0) history.historicalScore else history.parentRate
-                val safety = 1.0 - risk * (1.0 - backup)
-                val score = 0.40 * strength(impact) +
-                    0.25 * strength(reranker.lookupSynergy(hero, input.userPicks)) +
-                    0.20 * strength(probability / total) + 0.15 * safety
-                FollowUp(hero, against, score)
-            }.sortedWith(compareByDescending<FollowUp> { it.score }.thenBy { it.hero })
-            val recovery = 0.60 * options[0].score + 0.25 * options[1].score + 0.15 * options[2].score
-            JointSuggestion(ban, options[0].hero, options[0].against, (baseScore + recovery) / 2)
-        }.sortedByDescending { it.score }
-        return ranked.first().takeIf { it.score >= 0.50 && it.score - ranked[1].score + 1e-9 >= 0.03 }
-    }
-
     fun recommend(
         userTeamPicks: List<String>,
         enemyTeamPicks: List<String>,
@@ -116,7 +26,6 @@ class FinalBanRecommender(
         enemyPreban: List<String> = emptyList(),
         warfareRules: String = "ANY",
         topK: Int = config.maxBannableEnemyPicks,
-        plannedBan: String? = null,
     ): JSONObject {
         val allyPicks = DraftPositionUtils.deriveOrderedPicks(userTeamPicks, firstPickTeam, "ally")
         val enemyPicks = DraftPositionUtils.deriveOrderedPicks(enemyTeamPicks, firstPickTeam, "enemy")
@@ -181,18 +90,8 @@ class FinalBanRecommender(
                 .thenBy { it.hero },
         )
 
-        val target = recommendations.indexOfFirst { it.hero == plannedBan && it.order != 10 }
-        val limited: List<BanRecommendation>
-        val topRates: List<Double>
-        if (target >= 0) {
-            val rates = plannedBanRates(recommendations, target, firstPickTeam)
-            val indices = rates.indices.sortedByDescending { rates[it] }.take(max(topK, 0))
-            limited = indices.map { recommendations[it] }
-            topRates = indices.map { rates[it] }
-        } else {
-            limited = recommendations.take(max(topK, 0))
-            topRates = scoreToDisplayRates(limited)
-        }
+        val limited = recommendations.take(max(topK, 0))
+        val topRates = scoreToDisplayRates(limited)
         val topHeroes = JSONArray()
         val topRatesArray = JSONArray()
         val recommendationArray = JSONArray()
@@ -229,7 +128,6 @@ class FinalBanRecommender(
 
         return JSONObject()
             .put("phase", "ban")
-            .put("planned_ban", plannedBan?.takeIf { target >= 0 })
             .put("handled_by", config.handledBy)
             .put("top_10_heroes", topHeroes)
             .put("top_10_rates", topRatesArray)
@@ -402,11 +300,9 @@ class FinalBanRecommender(
         enemyCandidate: String,
         allyPicks: List<OrderedPick>,
         positionBucket: String,
-        discountSoleCounter: Boolean = false,
     ): Pair<Double, Double> {
         val bucketWeights = responseBucketWeights(positionBucket)
         val allyCoverages = mutableListOf<Double>()
-        var soleCounterBannable = false
         allyPicks.forEach { pick ->
             if (!isValidHero(pick.hero)) {
                 return@forEach
@@ -414,7 +310,6 @@ class FinalBanRecommender(
             val coverage = allyResponseCoverage(pick.hero, enemyCandidate, bucketWeights)
             if (coverage > 0.0) {
                 allyCoverages += coverage
-                soleCounterBannable = pick.order != 5 && pick.order != 6
             }
         }
 
@@ -427,7 +322,7 @@ class FinalBanRecommender(
 
         val sorted = allyCoverages.sortedDescending()
         val teamCoverage = if (sorted.size == 1) {
-            if (discountSoleCounter && soleCounterBannable) sorted[0] * 0.25 else sorted[0]
+            sorted[0]
         } else {
             min(1.0, 0.75 * sorted[0] + 0.25 * sorted[1])
         }
@@ -496,31 +391,6 @@ class FinalBanRecommender(
         return reasons
     }
 
-    private fun plannedBanRates(
-        recommendations: List<BanRecommendation>,
-        target: Int,
-        firstPickTeam: String,
-    ): List<Double> {
-        if (recommendations.size == 1) return listOf(100.0)
-        val base = scoreToDisplayRates(recommendations).toMutableList()
-        if (base.sum() == 0.0) base.fill(100.0 / base.size)
-        if (firstPickTeam == "Enemy Team") {
-            val others = base.filterIndexed { index, _ -> index != target }.sum()
-            return base.mapIndexed { index, rate ->
-                when {
-                    index == target -> 99.0
-                    others > 0.0 -> rate / others
-                    else -> 1.0 / (base.size - 1)
-                }
-            }
-        }
-        val lastRate = base.getOrNull(recommendations.indexOfFirst { it.order == 10 }) ?: 0.0
-        val weight = 0.30 * (1.0 - max(0.0, lastRate - base[target]) / 100.0)
-        return base.mapIndexed { index, rate ->
-            rate * (1.0 - weight) + if (index == target) 100.0 * weight else 0.0
-        }
-    }
-
     private fun scoreToDisplayRates(recommendations: List<BanRecommendation>): List<Double> {
         val sharpenedScores = recommendations.mapIndexed { index, item ->
             max(item.banScore, 0.0).pow(config.banRateExponent) *
@@ -577,7 +447,7 @@ class FinalBanRecommender(
     }
 
     private fun round6(value: Double): Double {
-        return kotlin.math.round(value * 1_000_000) / 1_000_000
+        return "%.6f".format(value).toDouble()
     }
 
     private data class SynergyEntry(

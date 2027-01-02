@@ -26,9 +26,9 @@ type RecommendationParams = {
   enemyPicks: string[];
   allyPreban?: string[];
   enemyPreban?: string[];
+  plannedBan?: string;
   firstPickTeam: FirstPickTeam;
   warfareRules?: WarfareRule;
-  plannedBan?: string | null;
 };
 
 export function buildRecommendationCacheKey(params: RecommendationParams): string {
@@ -64,9 +64,9 @@ export function clearRecommendationCache(): void {
   recommendationInFlight.clear();
 }
 
-export async function fetchHeroRoster() {
-  const data = await requestJson<{ heroes: Hero[]; supports_planned_ban?: boolean }>("/api/heroes");
-  const heroes = data.heroes.map((hero) => ({
+export async function fetchHeroes(): Promise<Hero[]> {
+  const data = await requestJson<{ heroes: Hero[] }>("/api/heroes");
+  return data.heroes.map((hero) => ({
     ...hero,
     avatar_url:
       API_BASE_URL && hero.avatar_url.startsWith("/")
@@ -81,7 +81,6 @@ export async function fetchHeroRoster() {
         ? `${API_BASE_URL}${hero.role_icon_url}`
         : hero.role_icon_url,
   }));
-  return { heroes, supportsPlannedBan: data.supports_planned_ban === true };
 }
 
 export async function fetchRecommendation(params: RecommendationParams): Promise<RecommendationResponse> {

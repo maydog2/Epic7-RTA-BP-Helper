@@ -29,7 +29,7 @@ class RecommendRequestParser(
             firstPickTeam = firstPickTeam,
             warfareRules = warfareRules,
             topK = metadata.defaultTopK,
-            plannedBan = uri.getQueryParameter("planned_ban")?.trim(),
+            plannedBan = uri.getQueryParameter("planned_ban"),
         )
     }
 
