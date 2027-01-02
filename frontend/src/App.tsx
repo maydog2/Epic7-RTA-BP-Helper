@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MaterialSymbol } from "./components/MaterialSymbol";
 import { fetchHeroes, fetchPrebanRecommendation, fetchRecommendation, type PrebanSide } from "./api";
 import { CompactMenu } from "./components/CompactMenu";
 import { DraftPanel } from "./components/DraftPanel";
@@ -52,7 +53,7 @@ export default function App() {
   const [searchText, setSearchText] = useState("");
   const [firstPickTeam, setFirstPickTeam] = useState<FirstPickTeam>("My Team");
   const [warfareRule, setWarfareRule] = useState<WarfareRule>("ANY");
-  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
+  const settingsRef = useRef<HTMLDetailsElement>(null);
   const [firstPickMenuOpen, setFirstPickMenuOpen] = useState(false);
   const [warfareMenuOpen, setWarfareMenuOpen] = useState(false);
   const [elementMenuOpen, setElementMenuOpen] = useState(false);
@@ -70,6 +71,8 @@ export default function App() {
   const [prebanRecommendLoading, setPrebanRecommendLoading] = useState(false);
   const [aiRecommendError, setAiRecommendError] = useState<string | null>(null);
   const [selectedBanCode, setSelectedBanCode] = useState<string | null>(null);
+  // Replacing a planned ban updates one undoable action. A null code dismisses the hint.
+  const [banPreview, setBanPreview] = useState<{ code: string | null; pickCount: number } | null>(null);
 
   useEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
@@ -293,6 +296,20 @@ export default function App() {
   }, [aiRecommendation, selectedCodes]);
 
   const activeRecommendation = inPrebanPhase ? prebanRecommendation : pickRecommendation;
+  // The last pick round covers picks 8 and 9 for first pick, or pick 10 for second pick.
+  const canPlanBan = nextPickTeam === "user" && enemyPicks.length >= MAX_TEAM_SIZE - 1;
+  const previewCode = banPreview?.code ?? undefined;
+  // A suggestion is informational. Only a manual plan can change pick recommendations.
+  const plannedBan = canPlanBan ? previewCode : undefined;
+  const suggestedBan = canPlanBan && userPicks.length === MAX_TEAM_SIZE - 1 &&
+    !previewCode && banPreview?.pickCount !== draftPicks.length
+    ? pickRecommendation?.ban_preview_hero
+    : undefined;
+
+  function toggleBanPreview(code: string) {
+    setBanPreview({ code: code === previewCode ? null : code, pickCount: draftPicks.length });
+  }
+
   const activeRecommendLoading = inPrebanPhase ? prebanRecommendLoading : aiRecommendLoading;
   const showPickRecommendLoading = !inPrebanPhase && aiRecommendLoading;
   const showPrebanRecommendLoading =
@@ -343,6 +360,8 @@ export default function App() {
       return;
     }
 
+    let cancelled = false;
+    setAiRecommendation(null);
     setAiRecommendLoading(true);
     setAiRecommendError(null);
 
@@ -352,21 +371,27 @@ export default function App() {
         enemyPicks: enemyPickCodesForAi,
         allyPreban: userPrebanCodesForAi,
         enemyPreban: enemyPrebanCodesForAi,
+        plannedBan,
         firstPickTeam,
         warfareRules: warfareRule,
       })
         .then((data) => {
-          setAiRecommendation(data);
+          if (!cancelled) setAiRecommendation(data);
         })
         .catch((nextError) => {
-          setAiRecommendError(nextError instanceof Error ? nextError.message : t(language, "loadPickSuggestionsFailed"));
+          if (!cancelled) {
+            setAiRecommendError(nextError instanceof Error ? nextError.message : t(language, "loadPickSuggestionsFailed"));
+          }
         })
         .finally(() => {
-          setAiRecommendLoading(false);
+          if (!cancelled) setAiRecommendLoading(false);
         });
     }, 380);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [
     enemyPickCodesForAi,
     enemyPrebanCodesForAi,
@@ -374,6 +399,7 @@ export default function App() {
     heroes.length,
     inPrebanPhase,
     isLoadingHeroes,
+    plannedBan,
     userPickCodesForAi,
     userPrebanCodesForAi,
     warfareRule,
@@ -421,6 +447,7 @@ export default function App() {
 
     setFirstPickTeam(nextFirstPickTeam);
     setDraftPicks([]);
+    setBanPreview(null);
     setSelectedBanCode(null);
     setPrebanSuggestionsCache(null);
   }
@@ -455,6 +482,11 @@ export default function App() {
       return;
     }
 
+    if (banPreview?.pickCount === draftPicks.length) {
+      setBanPreview(null);
+      if (banPreview.code !== null) return;
+    }
+
     if (draftPicks.length > 0) {
       setDraftPicks((current) => current.slice(0, -1));
       return;
@@ -474,13 +506,35 @@ export default function App() {
     setPrebanMemoryMode(nextMode);
   }
 
-  function toggleMobileMenu(menu: "language" | "firstPick" | "warfare" | "element" | "role") {
-    setLanguageMenuOpen((open) => (menu === "language" ? !open : false));
+  useEffect(() => {
+    function closeOutside(event: Event) {
+      const settings = settingsRef.current;
+      if (settings?.open && event.target instanceof Node && !settings.contains(event.target)) {
+        settings.open = false;
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, []);
+
+  function toggleMobileMenu(menu: "firstPick" | "warfare" | "element" | "role") {
     setFirstPickMenuOpen((open) => (menu === "firstPick" ? !open : false));
     setWarfareMenuOpen((open) => (menu === "warfare" ? !open : false));
     setElementMenuOpen((open) => (menu === "element" ? !open : false));
     setRoleMenuOpen((open) => (menu === "role" ? !open : false));
   }
+
+  const turnNumber = inPrebanPhase ? prebanPicks.length + 1 : draftPicks.length + 1;
+  const turnTotal = inPrebanPhase ? MAX_PREBAN_SIZE : PICK_ORDER_PATTERN.length;
+  const turnLabel = currentDraftStep
+    ? t(language, currentDraftStep.team === "user"
+        ? (inPrebanPhase ? "allyPrebanTurn" : "allyPickTurn")
+        : (inPrebanPhase ? "enemyPrebanTurn" : "enemyPickTurn"))
+    : t(language, selectedBanCode ? "banPhaseCompleted" : "finalBanTurn");
 
   return (
     <main className="app-shell">
@@ -488,41 +542,14 @@ export default function App() {
 
       <div className="draft-grid">
         <section className="control-panel">
-          <div className="panel-heading settings-heading">
-            <h2 className="panel-title">{t(language, "settings")}</h2>
-            <div className="language-controls" role="group" aria-label={t(language, "language")}>
-              <span className="language-label">{t(language, "language")}</span>
-              <button
-                type="button"
-                className={language === "zh" ? "active" : ""}
-                onClick={() => changeLanguage("zh")}
-              >
-                {t(language, "languageZh")}
-              </button>
-              <button
-                type="button"
-                className={language === "en" ? "active" : ""}
-                onClick={() => changeLanguage("en")}
-              >
-                {t(language, "languageEn")}
-              </button>
-              <div className="language-menu-mobile">
-                <CompactMenu
-                  ariaLabel={t(language, "language")}
-                  value={language}
-                  options={[
-                    { value: "zh", label: t(language, "languageZh") },
-                    { value: "en", label: t(language, "languageEn") },
-                  ]}
-                  open={languageMenuOpen}
-                  onToggle={() => toggleMobileMenu("language")}
-                  onSelect={(nextLanguage) => {
-                    changeLanguage(nextLanguage);
-                    setLanguageMenuOpen(false);
-                  }}
-                />
-              </div>
-            </div>
+          <div className="turn-status" data-team={currentDraftStep?.team} role="status">
+            <MaterialSymbol name={inPrebanPhase || draftComplete ? "block" : "swords"} />
+            <strong>{turnLabel}</strong>
+            {currentDraftStep && (
+              <span className="turn-number">
+                {language === "zh" ? `第 ${turnNumber}/${turnTotal} 手` : `${turnNumber}/${turnTotal}`}
+              </span>
+            )}
           </div>
           <div className="first-pick-controls">
             <button
@@ -544,7 +571,7 @@ export default function App() {
               {t(language, "enemyFirst")}
             </button>
             <div className="first-pick-menu-mobile">
-              <span>{t(language, "firstPick")}</span>
+              <span>{t(language, "firstPickShort")}</span>
               <div className="first-pick-menu-control">
                 <CompactMenu
                   ariaLabel={t(language, "firstPick")}
@@ -562,78 +589,71 @@ export default function App() {
                 />
               </div>
             </div>
-            <div className="preban-settings">
-              <div className="preban-toggle-row desktop-preban-toggle">
-                <span className="preban-toggle-label">{t(language, "rememberPreban")}</span>
-                <div className="preban-toggle-options" role="group" aria-label={t(language, "rememberPreban")}>
-                  <button
-                    type="button"
-                    className={rememberPreban ? "active" : ""}
-                    onClick={() => setRememberPreban(true)}
-                  >
-                    {t(language, "toggleOn")}
-                  </button>
-                  <button
-                    type="button"
-                    className={!rememberPreban ? "active" : ""}
-                    onClick={() => {
-                      setRememberPreban(false);
-                      setPrebanMemoryMode("shared");
-                    }}
-                  >
-                    {t(language, "toggleOff")}
-                  </button>
+          </div>
+          <details
+            className="settings"
+            ref={settingsRef}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector("summary")?.focus();
+              }
+            }}
+          >
+            <summary aria-label={t(language, "settings")}>
+              <MaterialSymbol name="settings" />
+              {t(language, "settings")}
+            </summary>
+            <div className="settings-menu">
+              <div className="settings-row" role="group" aria-label={t(language, "language")}>
+                <span>{t(language, "language")}</span>
+                <div className="settings-options">
+                  {(["zh", "en"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      aria-pressed={language === option}
+                      onClick={() => changeLanguage(option)}
+                    >
+                      {t(language, option === "zh" ? "languageZh" : "languageEn")}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <div className="preban-toggle-row mobile-preban-toggle">
-                <span className="preban-toggle-label">{t(language, "rememberPreban")}</span>
+              <div className="settings-row">
+                <span>{t(language, "rememberPreban")}</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={rememberPreban}
                   aria-label={t(language, "rememberPreban")}
-                  className={`ios-switch${rememberPreban ? " on" : ""}`}
+                  className="memory-switch"
                   onClick={() => {
-                    setRememberPreban((current) => {
-                      const next = !current;
-                      if (!next) {
-                        setPrebanMemoryMode("shared");
-                      }
-                      return next;
-                    });
+                    if (rememberPreban) setPrebanMemoryMode("shared");
+                    setRememberPreban(!rememberPreban);
                   }}
-                >
-                  <span className="ios-switch-thumb" aria-hidden="true" />
-                </button>
+                />
               </div>
-              <div
-                className={`preban-memory-options${rememberPreban ? "" : " is-hidden"}`}
-                role="group"
-                aria-label={t(language, "rememberPreban")}
-                aria-hidden={!rememberPreban}
-              >
-                <button
-                  type="button"
-                  className={prebanMemoryMode === "shared" ? "active" : ""}
-                  disabled={!rememberPreban}
-                  onClick={() => choosePrebanMemoryMode("shared")}
-                >
-                  {t(language, "sharedPrebans")}
-                </button>
-                <button
-                  type="button"
-                  className={prebanMemoryMode === "split" ? "active" : ""}
-                  disabled={!rememberPreban}
-                  onClick={() => choosePrebanMemoryMode("split")}
-                >
-                  {t(language, "splitPrebanByFirstPick")}
-                </button>
-              </div>
+              {rememberPreban && (
+                <div className="settings-options" role="group" aria-label={t(language, "rememberPreban")}>
+                  {(["shared", "split"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={prebanMemoryMode === mode}
+                      onClick={() => choosePrebanMemoryMode(mode)}
+                    >
+                      {t(language, mode === "shared" ? "sharedPrebans" : "splitPrebanByFirstPick")}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-          </div>
+          </details>
           <div className="warfare-rule-section">
             <div className="warfare-rule-label-row">
               <span className="warfare-rule-label">{t(language, "warfareRules")}</span>
+              <span className="warfare-rule-short">{t(language, "warfareShort")}</span>
               <span
                 className="help-tooltip"
                 tabIndex={0}
@@ -691,6 +711,9 @@ export default function App() {
           canUndo={selectedBanCode != null || prebanPicks.length > 0 || draftPicks.length > 0}
           onUndo={undoLastPick}
           selectedBanCodes={selectedBanSet}
+          banPreviewHero={plannedBan}
+          suggestedBanHero={suggestedBan}
+          onToggleBanPreview={canPlanBan ? toggleBanPreview : undefined}
           currentDraftStep={currentDraftStep}
           labels={draftLabels}
         />
@@ -904,6 +927,7 @@ export default function App() {
                       type="button"
                       key={`${code}-${index}`}
                       className={`ai-recommend-card${banChosen ? " ban-suggestion-selected" : ""}`}
+                      data-rank={index + 1}
                       aria-pressed={banPhase ? banChosen : undefined}
                       disabled={disabled}
                       onClick={() => {
@@ -916,11 +940,7 @@ export default function App() {
                       title={cardTitle}
                     >
                       {hero ? (
-                        <HeroAvatar
-                          hero={hero}
-                          displayName={cardTitle}
-                          size="small"
-                        />
+                        <HeroAvatar hero={hero} displayName={cardTitle} size="small" />
                       ) : (
                         <span className="avatar-fallback small">?</span>
                       )}
@@ -932,8 +952,8 @@ export default function App() {
                         <span className="ai-recommend-meta">
                           <span className="ai-recommend-pct">{rateLabel}</span>
                           {banPhase ? (
-                            <span className={`ban-priority-label rank-${Math.min(index + 1, 4)}`}>
-                              {t(language, banPriorityLabelKey(index))}
+                            <span className="ban-priority-label">
+                              {t(language, banPriorityLabelKey(index, code, previewCode))}
                             </span>
                           ) : null}
                         </span>

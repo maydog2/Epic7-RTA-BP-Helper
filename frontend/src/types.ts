@@ -18,6 +18,7 @@ export type Hero = {
 
 export type RecommendationResponse = {
   top_10_heroes: string[];
+  ban_preview_hero?: string;
   /** Pick phase: softmax×100 = model % for next lock. Ban phase: sharpened relative priority among enemy picks. Preban: % share of all historical pre-ban occurrences (heroes sum to ~100% across full data). */
   top_10_rates?: number[];
   recommendations?: PrebanRecommendation[];

@@ -6,7 +6,7 @@ import {
   type DraftPick,
   type Team,
 } from "../draftLogic";
-import type { AppLanguage } from "../i18n";
+import { t, type AppLanguage } from "../i18n";
 import type { Hero } from "../types";
 import { HeroAvatar } from "./HeroAvatar";
 
@@ -18,6 +18,9 @@ export function TeamPanel(props: {
   heroByCode: Map<string, Hero>;
   language: AppLanguage;
   selectedBanCodes: Set<string>;
+  banPreviewHero?: string;
+  suggestedBanHero?: string;
+  onToggleBanPreview?: (code: string) => void;
   currentDraftStep: CurrentDraftStep;
   emptySlotLabel: string;
   bannedLabel: string;
@@ -41,6 +44,9 @@ export function TeamPanel(props: {
         {slots.map((slot, index) => {
           const hero = slot.pick ? props.heroByCode.get(slot.pick.code) : null;
           const showBanMark = Boolean(slot.pick && props.selectedBanCodes.has(slot.pick.code));
+          const showPreview = Boolean(hero && hero.code === props.banPreviewHero && !showBanMark);
+          const suggested = hero && hero.code === props.suggestedBanHero;
+          const togglePreview = !slot.isBanProtected && props.team === "enemy" ? props.onToggleBanPreview : undefined;
           return (
             <div
               className={`pick-slot${slot.pick ? " filled" : ""}${slot.isBanProtected ? " ban-protected" : ""}${slot.isCurrentStep ? " current-step" : ""}`}
@@ -52,30 +58,56 @@ export function TeamPanel(props: {
               }
             >
               {hero ? (
-                <div className={`pick-slot-hero${showBanMark ? " banned" : ""}`}>
+                <div className={`pick-slot-hero${showBanMark ? " banned" : ""}${showPreview ? " ban-preview" : ""}`}>
                   <HeroAvatar
                     hero={hero}
                     displayName={getHeroName(props.heroLookup, slot.pick!.code, props.language)}
                     size="small"
                   />
-                  {showBanMark && <PickBanOverlay label={props.bannedLabel} />}
+                  {togglePreview && (
+                    <button
+                      type="button"
+                      className="ban-preview-toggle"
+                      aria-pressed={showPreview}
+                      aria-label={`${t(props.language, suggested ? "banHintAction" : "banPreview")} · ${hero.name}`}
+                      title={`${t(props.language, suggested ? "banHintAction" : showPreview ? "cancelBanPreview" : "banPreview")} · ${hero.name}`}
+                      onClick={() => togglePreview(hero.code)}
+                    >
+                      {suggested && <span className="ban-hint">{t(props.language, "banHint")}</span>}
+                    </button>
+                  )}
+                  {(showBanMark || showPreview) && (
+                    <span
+                      className={showBanMark ? "pick-slot-ban-badge" : "pick-slot-ban-preview"}
+                      role="img"
+                      aria-label={showBanMark ? props.bannedLabel : t(props.language, "banPreview")}
+                      title={showBanMark ? props.bannedLabel : t(props.language, "banPreview")}
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M6 18 L18 6" />
+                      </svg>
+                    </span>
+                  )}
                 </div>
               ) : null}
+              {slot.isBanProtected && (
+                <span
+                  className="protected-badge"
+                  title={t(props.language, "protectedPick")}
+                  role="img"
+                  aria-label={t(props.language, "protectedPick")}
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M12 1 3 5v6c0 5 3.7 9.6 9 12 5.3-2.4 9-7 9-12V5Z" />
+                    <path d="m7.5 11.5 3 3 6-6" fill="none" stroke="var(--bg-main)" strokeWidth="2.4" />
+                  </svg>
+                </span>
+              )}
             </div>
           );
         })}
       </div>
     </section>
-  );
-}
-
-function PickBanOverlay(props: { label: string }) {
-  return (
-    <span className="pick-slot-ban-badge" role="img" aria-label={props.label}>
-      <svg viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="9.25" stroke="currentColor" strokeWidth="2" />
-        <path d="M7 17 L17 7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </svg>
-    </span>
   );
 }

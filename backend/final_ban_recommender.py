@@ -518,6 +518,15 @@ def _score_to_display_rates(recommendations: list[dict[str, object]]) -> list[fl
     return [(score / total_score) * 100.0 for score in sharpened_scores]
 
 
+def meets_ban_preview_threshold(first_pick_team: str, rates: list[float]) -> bool:
+    """Use the same unrounded percentage priorities as the final-ban ranking."""
+    if len(rates) < 2:
+        return False
+    if first_pick_team == "My Team":
+        return rates[0] >= 65.0
+    return rates[0] >= 45.0 and rates[0] - rates[1] >= 15.0
+
+
 def recommend_final_bans(
     ally_picks: list[dict[str, object]],
     enemy_picks: list[dict[str, object]],

@@ -1,5 +1,5 @@
 import { getHeroName, type CurrentDraftStep, type DraftPick } from "../draftLogic";
-import type { AppLanguage } from "../i18n";
+import { t, type AppLanguage } from "../i18n";
 import type { Hero } from "../types";
 import { HeroAvatar } from "./HeroAvatar";
 import { MaterialSymbol } from "./MaterialSymbol";
@@ -33,6 +33,9 @@ export function DraftPanel(props: {
   canReset: boolean;
   onReset: () => void;
   selectedBanCodes: Set<string>;
+  banPreviewHero?: string;
+  suggestedBanHero?: string;
+  onToggleBanPreview?: (code: string) => void;
   currentDraftStep: CurrentDraftStep;
   labels: DraftPanelLabels;
 }) {
@@ -143,7 +146,12 @@ export function DraftPanel(props: {
           </div>
         </div>
       </div>
-      <span className="section-label">{props.labels.pick}</span>
+      <div className="section-label pick-heading">
+        <span>{props.labels.pick}</span>
+        {props.onToggleBanPreview && (
+          <span className="ban-guide">{t(props.language, "banPlanGuide")}</span>
+        )}
+      </div>
       <div className="team-columns">
         <TeamPanel
           title={props.labels.ally}
@@ -160,6 +168,9 @@ export function DraftPanel(props: {
         <TeamPanel
           title={props.labels.enemy}
           team="enemy"
+          banPreviewHero={props.banPreviewHero}
+          suggestedBanHero={props.suggestedBanHero}
+          onToggleBanPreview={props.onToggleBanPreview}
           picks={props.enemyPicks}
           heroLookup={props.heroLookup}
           heroByCode={props.heroByCode}

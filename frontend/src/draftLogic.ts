@@ -77,7 +77,10 @@ export function sortByPredefinedOrder<T extends string>(values: Iterable<T>, ord
   );
 }
 
-export function banPriorityLabelKey(index: number): MessageKey {
+export function banPriorityLabelKey(index: number, code: string, previewCode?: string): MessageKey {
+  if (index === 0 && previewCode) {
+    return code === previewCode ? "banPlanKeep" : "banPlanSwitch";
+  }
   return BAN_PRIORITY_LABEL_KEYS[Math.min(index, BAN_PRIORITY_LABEL_KEYS.length - 1)];
 }
 

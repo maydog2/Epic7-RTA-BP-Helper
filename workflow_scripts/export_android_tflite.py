@@ -248,6 +248,7 @@ def build_export_report(
     load_method: str,
     conversion_mode: str,
     smoke_test: dict[str, Any],
+    input_map: dict[str, np.ndarray],
     parity: dict[str, Any],
 ) -> dict[str, Any]:
     return {
@@ -269,14 +270,8 @@ def build_export_report(
             "requires_select_tf_ops": conversion_mode == "select_tf_ops",
         },
         "inputs": [
-            {
-                **spec,
-                "shape": [
-                    encoders.num_heroes if dim is None else dim
-                    for dim in spec["shape"]
-                ],
-            }
-            for spec in MODEL_INPUT_SPECS
+            {"name": name, "shape": list(value.shape), "dtype": str(value.dtype)}
+            for name, value in input_map.items()
         ],
         "outputs": [
             {
@@ -352,6 +347,7 @@ def export_tflite(
         load_method=load_method,
         conversion_mode=conversion_mode,
         smoke_test=smoke_test,
+        input_map=input_map,
         parity=parity,
     )
     report["conversion"]["attempts"] = conversion_attempts

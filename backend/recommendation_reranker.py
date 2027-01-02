@@ -11,7 +11,7 @@ from pathlib import Path
 from .preban_recommender import parse_first_pick_side
 from .runtime_paths import HERO_DETAILS_PATH, RERANKER_DATA_DIR
 
-SYNERGY_STATS_PATH = RERANKER_DATA_DIR / "hero_synergy_stats.csv"
+SYNERGY_STATS_PATH = RERANKER_DATA_DIR / "hero_synergy_by_position.csv"
 RESPONSE_STATS_PATH = RERANKER_DATA_DIR / "hero_counter_or_response_stats.csv"
 OPENING_RESPONSE_STATS_PATH = RERANKER_DATA_DIR / "enemy_opening_response_stats.csv"
 
@@ -55,7 +55,7 @@ class HeroAppearanceStat:
     appearance_rate: float
 
 
-_synergy_lookup: dict[tuple[str, str], SynergyEntry] | None = None
+_synergy_lookup: dict[tuple[str, str, str], SynergyEntry] | None = None
 _response_lookup: dict[tuple[str, str, str], ResponseEntry] | None = None
 _opening_response_lookup: dict[tuple[str, str, str], ResponseEntry] | None = None
 _hero_appearance_stats: dict[str, HeroAppearanceStat] | None = None
@@ -81,25 +81,22 @@ def _read_csv_rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def load_synergy_lookup() -> dict[tuple[str, str], SynergyEntry]:
+def load_synergy_lookup() -> dict[tuple[str, str, str], SynergyEntry]:
     global _synergy_lookup
     if _synergy_lookup is not None:
         return _synergy_lookup
 
-    lookup: dict[tuple[str, str], SynergyEntry] = {}
+    lookup: dict[tuple[str, str, str], SynergyEntry] = {}
     for row in _read_csv_rows(SYNERGY_STATS_PATH):
         try:
+            key = (row["position_bucket"], row["candidate_hero"], row["ally_hero"])
             same_team_count = int(float(row["same_team_count"]))
             score = float(row["normalized_synergy_score"])
         except (KeyError, TypeError, ValueError):
             continue
         if same_team_count < MIN_SYNERGY_COUNT:
             continue
-        hero_a = row["hero_a"]
-        hero_b = row["hero_b"]
-        entry = SynergyEntry(score=score, same_team_count=same_team_count)
-        lookup[(hero_a, hero_b)] = entry
-        lookup[(hero_b, hero_a)] = entry
+        lookup[key] = SynergyEntry(score=score, same_team_count=same_team_count)
 
     _synergy_lookup = lookup
     return lookup
@@ -183,20 +180,6 @@ def load_opening_response_lookup() -> dict[tuple[str, str, str], ResponseEntry]:
 
 def bucket_weights(position_bucket: str) -> dict[str, float]:
     return BUCKET_WEIGHTS.get(position_bucket, DEFAULT_BUCKET_WEIGHTS)
-
-
-def opposing_order_1_hero(
-    *,
-    first_pick_side: str | None,
-    ally_picks: list[str],
-    enemy_picks: list[str],
-) -> str | None:
-    """Return the order-1 hero on the side that opened the draft (opposing side at bucket 2_3)."""
-    if first_pick_side == "enemy":
-        return enemy_picks[0] if enemy_picks else None
-    if first_pick_side == "ally":
-        return ally_picks[0] if ally_picks else None
-    return None
 
 
 def derive_first_pick_side(first_pick_team: str | None) -> str | None:
@@ -304,18 +287,20 @@ def _combine_component_scores(scores: list[float], *, position_bucket: str) -> f
     return max(average, 0.7 * maximum)
 
 
-def _lookup_synergy(candidate: str, ally_picks: list[str]) -> tuple[float, list[dict[str, object]]]:
+def _lookup_synergy(
+    candidate: str, ally_picks: list[str], position_bucket: str
+) -> tuple[float, list[dict[str, object]]]:
     lookup = load_synergy_lookup()
     matched_scores: list[float] = []
     matches: list[dict[str, object]] = []
     for ally_hero in ally_picks:
         if not ally_hero or ally_hero == "unknown" or ally_hero == candidate:
             continue
-        entry = lookup.get((candidate, ally_hero))
+        entry = lookup.get((position_bucket, candidate, ally_hero))
         if entry is None:
             continue
         matched_scores.append(entry.score)
-        matches.append({"hero": ally_hero, "same_team_count": entry.same_team_count})
+        matches.append({"hero": ally_hero, "same_team_count": entry.same_team_count, "score": entry.score})
     return _combine_component_scores(matched_scores, position_bucket="synergy"), matches
 
 
@@ -341,18 +326,14 @@ def _lookup_general_response(
 def _lookup_enemy_response_score(
     *,
     candidate: str,
-    ally_picks: list[str],
     enemy_picks: list[str],
     position_bucket: str,
     first_pick_side: str | None,
 ) -> tuple[float, list[dict[str, object]]]:
     if position_bucket == "2_3" and first_pick_side in {"ally", "enemy"}:
         opening_lookup = load_opening_response_lookup()
-        enemy_order_1 = opposing_order_1_hero(
-            first_pick_side=first_pick_side,
-            ally_picks=ally_picks,
-            enemy_picks=enemy_picks,
-        )
+        # At picks 2 and 3 the opposing team always holds the opening pick.
+        enemy_order_1 = enemy_picks[0] if enemy_picks else None
         if enemy_order_1:
             entry = opening_lookup.get((first_pick_side, enemy_order_1, candidate))
             if entry is not None:
@@ -399,10 +380,9 @@ def rerank_candidates(
     has_any_stat_signal = False
 
     for candidate in filtered_candidates:
-        synergy_score, synergy_matches = _lookup_synergy(candidate, ally_picks)
+        synergy_score, synergy_matches = _lookup_synergy(candidate, ally_picks, position_bucket)
         response_score, response_matches = _lookup_enemy_response_score(
             candidate=candidate,
-            ally_picks=ally_picks,
             enemy_picks=enemy_picks,
             position_bucket=position_bucket,
             first_pick_side=first_pick_side,

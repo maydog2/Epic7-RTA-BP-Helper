@@ -14,7 +14,7 @@ import tensorflow as tf
 from flask import Flask, abort, jsonify, request, send_from_directory
 
 from .first_pick_recommender import is_first_pick_recommendation_turn, recommend_first_pick
-from .final_ban_recommender import recommend_final_bans_from_lists
+from .final_ban_recommender import meets_ban_preview_threshold, recommend_final_bans_from_lists
 from .preban_recommender import parse_first_pick_side, parse_top_k, recommend_prebans, resolve_preban_first_pick_side
 from .recommendation_reranker import rerank_candidates, reset_cached_stats as reset_reranker_stats
 from .runtime_diagnostics import (
@@ -38,7 +38,11 @@ if str(WORKFLOW_DIR) not in sys.path:
     sys.path.insert(0, str(WORKFLOW_DIR))
 
 from transformer_draft_data import (  # noqa: E402
+    ALLY_SIDE_ID,
     DraftEncoders,
+    ENEMY_SIDE_ID,
+    PAD_HERO_ID,
+    PAD_META_ID,
     TRANSFORMER_ENCODERS_PATH,
     TRANSFORMER_TRAINING_REPORT_PATH_WARFARE,
     TRANSFORMER_WEIGHTS_PATH_WARFARE,
@@ -60,6 +64,8 @@ from transformer_draft_model import (
 
 TRANSFORMER_MODEL_PATH = TRANSFORMER_WEIGHTS_PATH_WARFARE
 TRANSFORMER_VARIABLES_PATH = TRANSFORMER_ENCODERS_PATH
+PLANNED_BAN_SIMULATION_WEIGHT = 0.30
+PLANNED_BAN_SIMULATION_CAP = 10.0
 
 # CeciliaBot / legacy scraper codes that differ from hero_details.csv
 HERO_DETAIL_ALIASES = {
@@ -95,6 +101,7 @@ def recommendation_cache_key(
     enemy_preban: list[str],
     first_pick_team: str,
     warfare_rules: str,
+    planned_ban: str | None = None,
 ) -> tuple:
     """Cache key uses normalized pick lists; preban codes are sorted for stable matching."""
     return (
@@ -106,6 +113,7 @@ def recommendation_cache_key(
         warfare_rules,
         reranker_enabled(),
         debug_recommendations_enabled(),
+        planned_ban,
     )
 
 
@@ -173,11 +181,13 @@ def maybe_rerank_transformer_recommendations(
         hero: float(hero_probs[transformer_encoders.hero_to_id.get(hero, 1)])
         for hero in top_10_heroes
     }
+    # Stats are relative to the player making this pick, even on an opponent turn.
+    enemy_turn = arrays["current_side_id"][0] == ENEMY_SIDE_ID
     rerank_result = rerank_candidates(
         candidates=top_10_heroes,
         model_scores=model_scores,
-        ally_picks=user_team_picks,
-        enemy_picks=enemy_team_picks,
+        ally_picks=enemy_team_picks if enemy_turn else user_team_picks,
+        enemy_picks=user_team_picks if enemy_turn else enemy_team_picks,
         unavailable_heroes=unavailable_heroes,
         position_bucket=position_bucket,
         first_pick_team=first_pick_team,
@@ -566,6 +576,15 @@ def predict_transformer_hero_probs(
     return mask_and_normalize_probs(blended, candidate_mask)
 
 
+def blend_planned_ban_probs(
+    full: np.ndarray, simulated: np.ndarray, candidate_mask: np.ndarray
+) -> np.ndarray:
+    # Cap each simulated probability before blending, then normalize only once.
+    capped = np.minimum(simulated, PLANNED_BAN_SIMULATION_CAP * full)
+    weight = PLANNED_BAN_SIMULATION_WEIGHT
+    return mask_and_normalize_probs((1.0 - weight) * full + weight * capped, candidate_mask)
+
+
 def predict_next_hero_transformer(
     enemy_team_picks: list[str],
     user_team_picks: list[str],
@@ -574,6 +593,7 @@ def predict_next_hero_transformer(
     ally_preban: list[str] | None = None,
     enemy_preban: list[str] | None = None,
     warfare_rules: str = WARFARE_RULE_ANY,
+    planned_ban: str | None = None,
     inference_debug: dict[str, object] | None = None,
 ):
     if transformer_model is None or transformer_encoders is None:
@@ -620,11 +640,50 @@ def predict_next_hero_transformer(
         enemy_preban=enemy_preban,
         warfare_rules=warfare_rules,
     )
+    # Score the preview against the real draft before simulating a removal.
+    preview_hero = None
+    expected_counts = (4, 4) if first_pick_team == "My Team" else (4, 5)
+    if (len(user_team_picks), len(enemy_team_picks)) == expected_counts:
+        preview = final_ban_recommendation(
+            user_team_picks=user_team_picks,
+            enemy_team_picks=enemy_team_picks,
+            first_pick_team=first_pick_team,
+            ally_preban=ally_preban,
+            enemy_preban=enemy_preban,
+            warfare_rules=warfare_rules,
+        )
+        if meets_ban_preview_threshold(first_pick_team, preview["top_10_rates"]):
+            preview_hero = preview["top_10_heroes"][0]
+
     hero_probs = predict_transformer_hero_probs(
         arrays,
         warfare_rules=warfare_rules,
         inference_debug=inference_debug,
     )
+    target = preview_hero if planned_ban == "auto" else planned_ban
+    if (
+        arrays["current_side_id"][0] == ALLY_SIDE_ID
+        and target in available_heroes
+        and target in enemy_team_picks
+        and enemy_team_picks.index(target) != 2
+    ):
+        # Keep the real pick order and candidate mask in both predictions.
+        slot = (arrays["draft_side_ids"] == ENEMY_SIDE_ID) & (
+            arrays["draft_hero_ids"] == transformer_encoders.hero_id(target)
+        )
+        simulated = {
+            **arrays,
+            "draft_hero_ids": np.where(slot, PAD_HERO_ID, arrays["draft_hero_ids"]),
+            "draft_role_ids": np.where(slot, PAD_META_ID, arrays["draft_role_ids"]),
+            "draft_element_ids": np.where(slot, PAD_META_ID, arrays["draft_element_ids"]),
+        }
+        simulated_probs = predict_transformer_hero_probs(simulated, warfare_rules=warfare_rules)
+        # Blend the full distributions before selecting candidates and reranking once.
+        hero_probs = blend_planned_ban_probs(hero_probs, simulated_probs, arrays["candidate_mask"][0])
+        if inference_debug is not None:
+            inference_debug["planned_ban_simulation_weight"] = PLANNED_BAN_SIMULATION_WEIGHT
+            inference_debug["planned_ban_simulation_cap"] = PLANNED_BAN_SIMULATION_CAP
+        enemy_team_picks = [code for code in enemy_team_picks if code != target]
 
     candidate_mask = arrays["candidate_mask"][0]
     top_10_heroes, top_10_rates = rank_available_recommendations(
@@ -653,6 +712,8 @@ def predict_next_hero_transformer(
         "top_10_rates": top_10_rates,
         "phase": "pick",
     }
+    if preview_hero:
+        pick_payload["ban_preview_hero"] = preview_hero
     if reranker_enabled():
         pick_payload["reranker_enabled"] = reranked.get("reranker_enabled", True)
         pick_payload["reranker_applied"] = reranked.get("reranker_applied", False)
@@ -669,6 +730,7 @@ def predict_next_hero(
     ally_preban: list[str] | None = None,
     enemy_preban: list[str] | None = None,
     warfare_rules: str = WARFARE_RULE_ANY,
+    planned_ban: str | None = None,
     inference_debug: dict[str, object] | None = None,
 ):
     return predict_next_hero_transformer(
@@ -678,6 +740,7 @@ def predict_next_hero(
         ally_preban=ally_preban,
         enemy_preban=enemy_preban,
         warfare_rules=warfare_rules,
+        planned_ban=planned_ban,
         inference_debug=inference_debug,
     )
 
@@ -738,6 +801,7 @@ def recommend_characters():
         user_picks = parse_picks(request.args.get("user_picks"))
         ally_preban = parse_picks(request.args.get("ally_preban"))
         enemy_preban = parse_picks(request.args.get("enemy_preban"))
+        planned_ban = request.args.get("planned_ban") or None
         first_pick_team = request.args.get("first_pick_team", "My Team")
         raw_warfare_rules = request.args.get("warfare_rules")
 
@@ -761,6 +825,7 @@ def recommend_characters():
             enemy_preban=normalized_enemy_preban,
             first_pick_team=first_pick_team,
             warfare_rules=warfare_rules,
+            planned_ban=planned_ban,
         )
         cached_payload = get_cached_recommendation(cache_key)
         from_cache = cached_payload is not None
@@ -777,6 +842,7 @@ def recommend_characters():
                     ally_preban=normalized_ally_preban,
                     enemy_preban=normalized_enemy_preban,
                     warfare_rules=warfare_rules,
+                    planned_ban=planned_ban,
                     inference_debug=inference_debug,
                 )
             )
@@ -806,6 +872,7 @@ def recommend_characters():
                 "enemy_preban": list(cache_key[3]),
                 "first_pick_team": cache_key[4],
                 "warfare_rules": cache_key[5],
+                "planned_ban": planned_ban,
             }
 
         return jsonify(payload), 200

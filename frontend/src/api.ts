@@ -21,14 +21,17 @@ function normalizeWarfareRules(rule?: WarfareRule): WarfareRule {
   return rule ?? "ANY";
 }
 
-export function buildRecommendationCacheKey(params: {
+type RecommendationParams = {
   userPicks: string[];
   enemyPicks: string[];
   allyPreban?: string[];
   enemyPreban?: string[];
+  plannedBan?: string;
   firstPickTeam: FirstPickTeam;
   warfareRules?: WarfareRule;
-}): string {
+};
+
+export function buildRecommendationCacheKey(params: RecommendationParams): string {
   const allyPreban = [...(params.allyPreban ?? [])].sort();
   const enemyPreban = [...(params.enemyPreban ?? [])].sort();
   return JSON.stringify([
@@ -38,6 +41,7 @@ export function buildRecommendationCacheKey(params: {
     enemyPreban,
     params.firstPickTeam,
     normalizeWarfareRules(params.warfareRules),
+    params.plannedBan ?? null,
   ]);
 }
 
@@ -79,14 +83,7 @@ export async function fetchHeroes(): Promise<Hero[]> {
   }));
 }
 
-export async function fetchRecommendation(params: {
-  userPicks: string[];
-  enemyPicks: string[];
-  allyPreban?: string[];
-  enemyPreban?: string[];
-  firstPickTeam: FirstPickTeam;
-  warfareRules?: WarfareRule;
-}): Promise<RecommendationResponse> {
+export async function fetchRecommendation(params: RecommendationParams): Promise<RecommendationResponse> {
   const cacheKey = buildRecommendationCacheKey(params);
   const cached = recommendationCache.get(cacheKey);
   if (cached) {
@@ -106,6 +103,7 @@ export async function fetchRecommendation(params: {
     first_pick_team: params.firstPickTeam,
     warfare_rules: normalizeWarfareRules(params.warfareRules),
   });
+  if (params.plannedBan) searchParams.set("planned_ban", params.plannedBan);
 
   const request = requestJson<RecommendationResponse>(`/api/recommend?${searchParams}`)
     .then((data) => {

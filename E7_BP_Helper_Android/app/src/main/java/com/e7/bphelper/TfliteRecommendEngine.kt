@@ -27,12 +27,32 @@ class TfliteRecommendEngine(
         tensors: InferenceTensors,
     ): TflitePickResult {
         val normalizedRule = normalizeWarfareRules(input.warfareRules)
-        val probs = if (normalizedRule == InferenceArrayBuilder.WARFARE_RULE_ANY) {
-            predictAnyRule(tensors)
+        fun predictDraft(draft: InferenceTensors) = if (normalizedRule == InferenceArrayBuilder.WARFARE_RULE_ANY) {
+            predictAnyRule(draft)
         } else {
-            val ruleTensors = tensors.withWarfareRuleId(metadata.warfareRuleId(normalizedRule))
-            ranker.maskAndNormalizeProbs(runInference(ruleTensors), tensors.candidateMask)
+            val ruleTensors = draft.withWarfareRuleId(metadata.warfareRuleId(normalizedRule))
+            ranker.maskAndNormalizeProbs(runInference(ruleTensors), draft.candidateMask)
         }
+        val full = predictDraft(tensors)
+        val target = input.plannedBan
+        val heroId = target?.let { metadata.heroToId[it] }
+        val slot = tensors.draftHeroIds.indices.firstOrNull {
+            tensors.draftSideIds[it] == metadata.enemySideId && tensors.draftHeroIds[it] == heroId
+        }
+        val probs = if (slot != null && target != null && target in input.enemyPicks &&
+            input.enemyPicks.indexOf(target) != 2 && tensors.currentSideId == metadata.allySideId
+        ) {
+            // Keep pick order and candidate availability unchanged for the simulated draft.
+            val simulated = predictDraft(tensors.copy(
+                draftHeroIds = tensors.draftHeroIds.copyOf().apply { this[slot] = metadata.padHeroId },
+                draftRoleIds = tensors.draftRoleIds.copyOf().apply { this[slot] = 0 },
+                draftElementIds = tensors.draftElementIds.copyOf().apply { this[slot] = 0 },
+            ))
+            val mixed = FloatArray(full.size) { i ->
+                0.7f * full[i] + 0.3f * minOf(simulated[i], 10f * full[i])
+            }
+            ranker.maskAndNormalizeProbs(mixed, tensors.candidateMask)
+        } else full
 
         val unavailableHeroes = unavailableHeroesFromDraft(input)
         val ranked = ranker.rankAvailableRecommendations(

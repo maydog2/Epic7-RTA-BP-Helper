@@ -8,6 +8,7 @@ data class DraftRecommendInput(
     val firstPickTeam: String = "My Team",
     val warfareRules: String = "ANY",
     val topK: Int = 10,
+    val plannedBan: String? = null,
 )
 
 data class RankedHero(

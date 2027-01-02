@@ -14,7 +14,7 @@
 - `workflow_scripts/evaluate_draft_models.py`：离线评估 Transformer。
 - `workflow_scripts/tf_requirements.txt`：固定版本的 TensorFlow 训练依赖（`tensorflow==2.17.0`、`tf_keras==2.17.0`）。线上服务用的是 `requirements-recommender.txt`。
 - `workflow_scripts/generate_response_stats.py`：根据比赛 JSONL 写出 `data/reranker/` 下的两张应对统计 CSV。
-- `workflow_scripts/generate_synergy_stats.py`：根据比赛 JSONL 写出 `data/reranker/hero_synergy_stats.csv`。
+- `workflow_scripts/generate_synergy_stats.py` 生成两张搭配表。选人重排从 `data/reranker/hero_synergy_by_position.csv` 读取当前选人阶段、候选英雄与已选队友的有向统计，至少出现 3 次才计分。最终禁用仍使用 `data/reranker/hero_synergy_stats.csv` 的全队统计。
 - `workflow_scripts/build_runtime_artifacts.py`：重建预禁、先手、reranker、终禁和 `appearance_count`。有新比赛后运行这一条；它会调用上面两个生成脚本。
 
 ## 运行

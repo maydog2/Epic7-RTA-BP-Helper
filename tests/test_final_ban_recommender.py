@@ -37,6 +37,14 @@ class FinalBanRecommenderTests(unittest.TestCase):
     def setUp(self) -> None:
         _set_lookups()
 
+    def test_ban_preview_thresholds(self) -> None:
+        self.assertTrue(fbr.meets_ban_preview_threshold("My Team", [65, 20, 15]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("My Team", [64.99, 20, 15.01]))
+        self.assertTrue(fbr.meets_ban_preview_threshold("Enemy Team", [45, 30, 15, 10]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", [44.99, 25, 20, 10.01]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", [50, 35.01, 10, 4.99]))
+        self.assertFalse(fbr.meets_ban_preview_threshold("Enemy Team", []))
+
     def test_candidates_only_from_enemy_picks_excluding_protected_orders(self) -> None:
         ally, enemy = _sample_draft()
         candidates, filtered_out = fbr.build_ban_candidates(
@@ -167,8 +175,9 @@ class FinalBanRecommenderTests(unittest.TestCase):
 
     def test_deterministic_ordering_on_ties(self) -> None:
         ally, enemy = _sample_draft()
-        first = fbr.recommend_final_bans(ally, enemy, top_k=3)
-        second = fbr.recommend_final_bans(ally, enemy, top_k=3)
+        # Keep the fixture independent of the latest historical ban rates.
+        first = fbr.recommend_final_bans(ally, enemy, top_k=3, final_ban_stats={})
+        second = fbr.recommend_final_bans(ally, enemy, top_k=3, final_ban_stats={})
 
         self.assertEqual(first["top_10_heroes"], second["top_10_heroes"])
         self.assertEqual(first["recommendations"][0]["hero"], "c2005")

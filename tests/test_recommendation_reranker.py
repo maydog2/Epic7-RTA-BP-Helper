@@ -1,6 +1,13 @@
+import csv
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+from generate_synergy_stats import refresh_synergy_stats
+from match_history_utils import make_draft_entry
+from backend import recommendation_reranker as reranker
 from backend.recommendation_reranker import (
     HeroAppearanceStat,
     apply_low_pick_top3_guard,
@@ -9,6 +16,47 @@ from backend.recommendation_reranker import (
     rerank_candidates,
     reset_cached_stats,
 )
+
+
+class PositionSynergyTests(unittest.TestCase):
+    def test_only_prior_teammates_in_the_same_bucket_count(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            raw = Path(folder) / "history.jsonl"
+            output = Path(folder) / "global.csv"
+            with raw.open("w", encoding="utf-8") as handle:
+                for i in range(5):
+                    first = "ally" if i % 2 else "enemy"
+                    second = "enemy" if i % 2 else "ally"
+                    heroes = ["a", "b", "c", "d", "e", "diene", "ivana", "f", "g", "h"]
+                    if i >= 3:
+                        heroes[6], heroes[9] = heroes[9], heroes[6]
+                    draft = [
+                        make_draft_entry(order=n, side=first if n in (1, 4, 5, 8, 9) else second, hero=hero)
+                        for n, hero in enumerate(heroes, 1)
+                    ]
+                    match = {
+                        "match_id": i, "first_pick_side": first, "winner_side": second,
+                        "ally_preban": [], "enemy_preban": [], "draft": draft[::-1],
+                    }
+                    handle.write(json.dumps(match) + "\n")
+
+            summary = refresh_synergy_stats(raw_path=raw, output_path=output)
+            with output.open(encoding="utf-8", newline="") as handle:
+                pairs = {(r["hero_a"], r["hero_b"]): int(r["same_team_count"]) for r in csv.DictReader(handle)}
+            self.assertEqual(pairs["diene", "ivana"], 5)
+            reset_cached_stats()
+            self.addCleanup(reset_cached_stats)
+            with patch.object(reranker, "SYNERGY_STATS_PATH", Path(summary["position_synergy_stats_path"])):
+                lookup = reranker.load_synergy_lookup()
+                entry = lookup["7", "ivana", "diene"]
+                self.assertEqual(entry.same_team_count, 3)
+                self.assertAlmostEqual(entry.score, 3 / (3 * 5) ** 0.5, places=6)
+                self.assertNotIn(("7", "diene", "ivana"), lookup)
+                self.assertNotIn(("7", "ivana", "a"), lookup)
+                self.assertNotIn(("6_protected", "diene", "ivana"), lookup)
+                # Two last-pick observations must not borrow the three earlier ones.
+                self.assertEqual(reranker._lookup_synergy("ivana", ["diene"], "10"), (0.0, []))
+                self.assertEqual(reranker._lookup_synergy("ivana", ["diene"], "7")[0], entry.score)
 
 
 class LowPickSupportTests(unittest.TestCase):
@@ -145,7 +193,7 @@ class RerankCandidatesGuardIntegrationTests(unittest.TestCase):
         candidates: list[str],
         model_scores: dict[str, float],
         appearance_stats: dict[str, HeroAppearanceStat],
-        synergy_lookup: dict[tuple[str, str], object] | None = None,
+        synergy_lookup: dict[tuple[str, str, str], object] | None = None,
         response_lookup: dict[tuple[str, str, str], object] | None = None,
     ) -> dict[str, object]:
         synergy_lookup = synergy_lookup or {}
@@ -224,7 +272,7 @@ class RerankCandidatesGuardIntegrationTests(unittest.TestCase):
             "c": HeroAppearanceStat(appearance_count=200, appearance_rate=0.2),
         }
         synergy_lookup = {
-            ("low", "ally1"): SynergyEntry(score=0.35, same_team_count=10),
+            ("4", "low", "ally1"): SynergyEntry(score=0.35, same_team_count=10),
         }
 
         result = self._rerank_with_appearance_stats(
